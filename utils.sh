@@ -759,6 +759,8 @@ build_reseam() {
 	local app_name_l=${app_name,,}
 	app_name_l=${app_name_l// /-}
 	local table=${args[table]} arch=${args[arch]} arch_f=${args[arch]// /}
+	local rv_brand_f=${args[rv_brand],,}
+	rv_brand_f=${rv_brand_f// /-}
 	local dl_from=${args[dl_from]-}
 	local tried_dl=()
 
@@ -892,8 +894,8 @@ build_reseam() {
 		[ -n "$custom_arg" ] && patcher_args+=("$custom_arg")
 	done < <(jq -r '.[]' <<<"${args[reseam_args]}")
 
-	local patched_apk="${TEMP_DIR}/${app_name_l}-rvx-anddea-${version_f}-${arch_f}.apk"
-	local apk_output="${BUILD_DIR}/${app_name_l}-${arch_f}-rvx-anddea.apk"
+	local patched_apk="${TEMP_DIR}/${app_name_l}-${rv_brand_f}-${version_f}-${arch_f}.apk"
+	local apk_output="${BUILD_DIR}/${app_name_l}-${arch_f}-${rv_brand_f}.apk"
 	if ! patch_apk "$stock_apk" "$patched_apk" "" "${args[cli]}" "${args[ptjar]}" reseam "${args[trust_key]}" "${patcher_args[@]}"; then
 		epr "Building '${table}' failed."
 		return 1
