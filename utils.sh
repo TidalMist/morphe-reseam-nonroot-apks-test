@@ -1108,7 +1108,7 @@ build_rv() {
 			fi
 			patcher_args+=("-p '$p'")
 			patcher_args+=("-e 'j-hc Update Check'")
-			patcher_args+=("-e 'j-hc Update Check Res' -OcurrentTag='\\"${NEXT_VER_CODE}\\"' -OupdateRepo='\\"${GITHUB_REPOSITORY}\\"'")
+			patcher_args+=("-e 'j-hc Update Check Res' -OcurrentTag='\"${NEXT_VER_CODE}\"' -OupdateRepo='\"${GITHUB_REPOSITORY}\"'")
 		fi
 
 		if grep -Fq -- '--striplibs' <<<"$(java 2>&1 -jar "$cli_jar" patch)"; then
