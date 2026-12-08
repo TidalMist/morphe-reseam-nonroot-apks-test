@@ -84,7 +84,7 @@ jobs:
           echo "Install [Microg](https://github.com/ReVanced/GmsCore/releases) for non-root YouTube" >> "$GITHUB_OUTPUT"
           echo "${DELIM}${DELIM}${DELIM}${DELIM}${DELIM}" >> "$GITHUB_OUTPUT"; fi
           
-          echo "RVX_TAG=${RVX_PATCHES_TAG}-rvx-anddea" >> "$GITHUB_OUTPUT"
+          echo "RVX_TAG=v${RVX_PATCHES_TAG}-rvx-anddea" >> "$GITHUB_OUTPUT"
           echo "RV_TAG=$(grep -Pom1 '(?<=d\/revanced-patches\/patches-).*(?=\.rvp)' build.md)-rv" >> "$GITHUB_OUTPUT"
           echo "MORPHE_TAG=$(grep -Pom1 '(?<=p\/morphe-patches\/patches-).*(?=\.mpp)' build.md)-morphe" >> "$GITHUB_OUTPUT"
           echo "RVX_A6_7_TAG=$(grep -Pom1 '(?<=1\/revanced-patches-android6-7\/patches-).*(?=\.rvp)' build.md)-rvx-a6-7" >> "$GITHUB_OUTPUT"

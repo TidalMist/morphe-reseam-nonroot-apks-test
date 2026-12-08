@@ -91,8 +91,8 @@ for table_name in $(toml_get_table_names); do
 		app_args[patches_tag]=$patches_tag
 		app_args[reseam_index_file]=$reseam_index_file
 		app_args[trust_key]=$reseam_trust_key
-		app_args[reseam_args]=$(jq -c '.[\"reseam-args\"] // []' <<<"$t")
-		jq -e '(.[\"reseam-args\"] // []) | (type == \"array\" and all(.[]; type == \"string\"))' <<<"$t" >/dev/null ||
+		app_args[reseam_args]=$(jq -c '.["reseam-args"] // []' <<<"$t")
+		jq -e '(.["reseam-args"] // []) | (type == "array" and all(.[]; type == "string"))' <<<"$t" >/dev/null ||
 			abort "reseam-args must be an array of strings for '$table_name'"
 	else
 		cli_src=$(toml_get "$t" cli-source) || cli_src=$DEF_CLI_SRC
