@@ -271,7 +271,8 @@ config_update() {
 		t=$(toml_get_table "$table_name")
 		enabled=$(toml_get "$t" enabled) || enabled=true
 		if [ "$enabled" = "false" ]; then continue; fi
-		PATCHER=$(toml_get "$t" patcher) || PATCHER=legacy
+		PATCHER=$(toml_get "$t" patcher) || PATCHER=revanced-morphe
+		[ "$PATCHER" = legacy ] && PATCHER=revanced-morphe
 		PATCHES_SRC=$(toml_get "$t" patches-source) || PATCHES_SRC=$DEF_PATCHES_SRC
 		PATCHES_VER=$(toml_get "$t" patches-version) || PATCHES_VER=$DEF_PATCHES_VER
 		local source_key="$PATCHES_SRC/$PATCHES_VER"
@@ -735,7 +736,7 @@ patch_apk() {
 		return 1
 	fi
 
-	# Legacy ReVanced/Morphe patching path (kept unchanged).
+	# ReVanced/Morphe patching path.
         # TODO: remove this later
 	    local cli_name
 		local rv_cli_v6=""
@@ -931,7 +932,7 @@ build_reseam() {
 
 build_rv() {
 	eval "declare -A args=${1#*=}"
-	if [ "${args[patcher]-legacy}" = reseam ]; then
+	if [ "${args[patcher]-revanced-morphe}" = reseam ]; then
 		build_reseam "$1"
 		return $?
 	fi
