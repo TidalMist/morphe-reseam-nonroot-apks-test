@@ -167,6 +167,82 @@ get_prebuilts() {
 	echo
 }
 
+
+get_reseam_prebuilts() {
+	local cli_src=$1 cli_ver=$2 patches_src=$3 patches_ver=$4
+	local cli_release_url="https://api.github.com/repos/${cli_src}/releases"
+	local patches_release_url="https://api.github.com/repos/${patches_src}/releases"
+	local cli_dir="${TEMP_DIR}/reseam-cli-${cli_src//\//-}"
+	local patches_dir="${TEMP_DIR}/reseam-patches-${patches_src//\//-}"
+	local cli_release patches_release cli_tag patches_tag cli_asset patches_asset index_asset index_file trust_key
+	if [ "$OS" != "GNU/Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
+		epr "Reseam builds currently require Linux x86_64. Run this profile through GitHub Actions on ubuntu-latest."
+		return 1
+	fi
+	mkdir -p "$cli_dir" "$patches_dir" || return 1
+
+	if [ "$cli_ver" = "dev" ]; then
+		cli_release=$(gh_req "$cli_release_url" - | jq -e '.[0]') || return 1
+	elif [ "$cli_ver" = "latest" ]; then
+		cli_release=$(gh_req "$cli_release_url/latest" -) || return 1
+	else
+		cli_release=$(gh_req "$cli_release_url/tags/${cli_ver#v}" -) || return 1
+	fi
+
+	if [ "$patches_ver" = "dev" ]; then
+		patches_release=$(gh_req "$patches_release_url" - | jq -e '.[0]') || return 1
+	elif [ "$patches_ver" = "latest" ]; then
+		patches_release=$(gh_req "$patches_release_url/latest" -) || return 1
+	else
+		patches_release=$(gh_req "$patches_release_url/tags/${patches_ver#v}" -) || return 1
+	fi
+
+	cli_tag=$(jq -er '.tag_name | strings' <<<"$cli_release") || return 1
+	patches_tag=$(jq -er '.tag_name | strings' <<<"$patches_release") || return 1
+	cli_asset=$(jq -er '[.assets[]? | select(.name == "reseam-linux-x64")] | if length == 1 then .[0].browser_download_url else error("Expected one reseam-linux-x64 asset") end' <<<"$cli_release") || return 1
+	patches_asset=$(jq -er '[.assets[]? | select(.name | endswith(".reseam"))] | if length == 1 then .[0].browser_download_url else error("Expected one .reseam bundle asset") end' <<<"$patches_release") || return 1
+	index_asset=$(jq -er '[.assets[]? | select(.name == "patches.json")] | if length == 1 then .[0].browser_download_url else error("Expected one patches.json asset for bundle trust and compatibility metadata") end' <<<"$patches_release") || return 1
+
+	local cli_file="${cli_dir}/reseam-${cli_tag#v}-linux-x64"
+	local patches_file="${patches_dir}/rvx-patches-${patches_tag#v}.reseam"
+	index_file="${patches_dir}/patches-${patches_tag#v}.json"
+	gh_dl "$cli_file" "$cli_asset" >&2 || return 1
+	chmod +x "$cli_file" || return 1
+	gh_dl "$patches_file" "$patches_asset" >&2 || return 1
+	gh_dl "$index_file" "$index_asset" >&2 || return 1
+
+	trust_key=$(jq -er '.bundle.public_key | strings | select(test("^[[:xdigit:]]{64}$"))' "$index_file") || {
+		epr "The Reseam release index does not contain a valid bundle signing public key."
+		return 1
+	}
+
+	local changelog="${patches_dir}/changelog.md"
+	local marker="Reseam patches: ${patches_src}@${patches_tag}"
+	if ! grep -Fqx "$marker" "$changelog" 2>/dev/null; then
+		{
+			echo "$marker"
+			echo "CLI: Reseam ${cli_tag#v}"
+			echo "Patches: ${patches_src}/rvx-patches.reseam"
+			echo "[Changelog](https://github.com/${patches_src}/releases/tag/${patches_tag})"
+		} >>"$changelog"
+	fi
+
+	printf '%s %s %s %s %s %s\n' "$cli_file" "$cli_tag" "$patches_file" "$patches_tag" "$index_file" "$trust_key"
+}
+
+reseam_supported_version() {
+	local index_file=$1 tag=$2 pkg_name=$3
+	jq -r --arg tag "${tag#v}" --arg pkg "$pkg_name" '
+		.releases[]?
+		| select((.version | tostring | ltrimstr("v")) == $tag)
+		| .patches[]?
+		| .compatibility.packages[]?
+		| select(.package == $pkg)
+		| .versions[]?
+		| select(test("^[0-9]+(\\.[0-9]+){2,3}$"))
+	' "$index_file" | sort -V | tail -1
+}
+
 set_prebuilts() {
 	APKSIGNER="${BIN_DIR}/apksigner.jar"
 	local arch
@@ -188,12 +264,41 @@ config_update() {
 		t=$(toml_get_table "$table_name")
 		enabled=$(toml_get "$t" enabled) || enabled=true
 		if [ "$enabled" = "false" ]; then continue; fi
+		PATCHER=$(toml_get "$t" patcher) || PATCHER=legacy
 		PATCHES_SRC=$(toml_get "$t" patches-source) || PATCHES_SRC=$DEF_PATCHES_SRC
 		PATCHES_VER=$(toml_get "$t" patches-version) || PATCHES_VER=$DEF_PATCHES_VER
-		if [[ -v sources["$PATCHES_SRC/$PATCHES_VER"] ]]; then
-			if [ "${sources["$PATCHES_SRC/$PATCHES_VER"]}" = 1 ]; then upped+=("$table_name"); fi
+		local source_key="$PATCHES_SRC/$PATCHES_VER"
+		if [ "$PATCHER" = reseam ]; then
+			if [[ -v sources["$source_key"] ]]; then
+				if [ "${sources["$source_key"]}" = 1 ]; then upped+=("$table_name"); fi
+			else
+				sources["$source_key"]=0
+				local rv_rel="https://api.github.com/repos/${PATCHES_SRC}/releases"
+				if [ "$PATCHES_VER" = "dev" ]; then
+					last_patches=$(gh_req "$rv_rel" - | jq -e -r '.[0]') || continue
+				elif [ "$PATCHES_VER" = "latest" ]; then
+					last_patches=$(gh_req "$rv_rel/latest" -) || continue
+				else
+					last_patches=$(gh_req "$rv_rel/tags/${PATCHES_VER#v}" -) || continue
+				fi
+				tag_name=$(jq -e -r '.tag_name | strings' <<<"$last_patches") || abort "config_update error: No Reseam release tag"
+				local bundle_name marker
+				bundle_name=$(jq -er '[.assets[]? | select(.name | endswith(".reseam")) | .name] | if length == 1 then .[0] else error("Expected one .reseam bundle asset") end' <<<"$last_patches") || abort "config_update error: invalid Reseam release assets"
+				marker="Reseam patches: ${PATCHES_SRC}@${tag_name}"
+				if ! grep -Fqx "$marker" build.md; then
+					sources["$source_key"]=1
+					prcfg=true
+					upped+=("$table_name")
+				else
+					echo "$marker" >>"$TEMP_DIR"/skipped
+				fi
+			fi
+			continue
+		fi
+		if [[ -v sources["$source_key"] ]]; then
+			if [ "${sources["$source_key"]}" = 1 ]; then upped+=("$table_name"); fi
 		else
-			sources["$PATCHES_SRC/$PATCHES_VER"]=0
+			sources["$source_key"]=0
 			local rv_rel="https://api.github.com/repos/${PATCHES_SRC}/releases"
 			if [ "$PATCHES_VER" = "dev" ]; then
 				last_patches=$(gh_req "$rv_rel" - | jq -e -r '.[0]') || continue
@@ -209,9 +314,8 @@ config_update() {
 			if [ "$last_patches" ]; then
 				local name_ext="${last_patches##*.}"
 				last_patches="patches-${tag_name#v}.${name_ext}"
-
 				if ! OP=$(grep -m1 "^Patches: ${PATCHES_SRC}/${last_patches}" build.md); then
-					sources["$PATCHES_SRC/$PATCHES_VER"]=1
+					sources["$source_key"]=1
 					prcfg=true
 					upped+=("$table_name")
 				else
@@ -229,7 +333,6 @@ config_update() {
 		jq "to_entries | map(select(${query} or (.value | type != \"object\"))) | from_entries" <<<"$__TOML__"
 	fi
 }
-
 _req() {
 	local ip="$1" op="$2"
 	shift 2
@@ -582,13 +685,38 @@ get_direct_resp() { __DIRECT_APKNAME__=$(awk -F/ '{print $NF}' <<<"$1"); }
 # --------------------------------------------------
 
 patch_apk() {
+	local stock_input=$1 patched_apk=$2 patcher_args=$3 cli_jar=$4 patches_jar=$5
+	if [ "${6-}" = reseam ]; then
+		local trust_key=${7-}
+		local signing_cert="${TEMP_DIR}/ks.jhc.x509.der"
+		shift 7
+		if [ -z "$trust_key" ] || [ ! -f "${CWD}/ks.jhc.pk8" ] || [ ! -f "${CWD}/ks.jhc.x509.pem" ]; then
+			epr "Reseam signing key or trusted bundle key is missing."
+			return 1
+		fi
+		openssl x509 -in "${CWD}/ks.jhc.x509.pem" -outform DER -out "$signing_cert" || {
+			epr "Could not convert the existing signing certificate to DER."
+			return 1
+		}
+		pr "Patching with Reseam (keeping the existing ks.jhc signing key)"
+		if RUST_LOG=info "$cli_jar" patch "$stock_input" --bundle "$patches_jar" --trust "$trust_key" --output "$patched_apk" --key "${CWD}/ks.jhc.pk8" --cert "$signing_cert" "$@"; then
+			[ -s "$patched_apk" ] || {
+				epr "Reseam did not create the expected APK."
+				return 1
+			}
+			return 0
+		fi
+		rm -f "$patched_apk"
+		return 1
+	fi
+
+	# Legacy ReVanced/Morphe patching path (kept unchanged).
         # TODO: remove this later
 	    local cli_name
 		local rv_cli_v6=""
 	    cli_name=$(basename "$cli_jar")
 	    if [ "${cli_name::8}" = revanced ]; then
 		local rv_cli_v6=" -b"; fi
-		
         local rvx_anddea=""
         if [ "$rv_brand_f" = rvx-anddea ]; then
 		local rvx_anddea="-OpackageNameYouTube=app.rvx.android.youtube"; fi
@@ -599,14 +727,13 @@ patch_apk() {
         local x86_64apk="/${app_name_l}-x86_64-${rv_brand_f}.apk"
         local x86apk="/${app_name_l}-x86-${rv_brand_f}.apk"
         local cpt="cp $TEMP_DIR$arm8apk $TEMP_DIR" zipd="zip -dq $TEMP_DIR" algn="$align $TEMP_DIR" sign="$apksign $BUILD_DIR"
-        local stock_input=$1 patched_apk=$2 patcher_args=$3 cli_jar=$4 patches_jar=$5
-		local tmp_files
+        local tmp_files
 	    tmp_files="$(pwd)/$(mktemp -d -p "$TEMP_DIR")"
 
         local cmd="java -jar '$cli_jar' patch '$stock_input' -o '$patched_apk' -p '$patches_jar' -t '$tmp_files' $patcher_args $rvx_anddea $rv_cli_v6 \
 && ${build_tools}/aapt2 optimize --target-densities xxhdpi $patched_apk -o $TEMP_DIR$arm8apk \
 && $cpt$arm7apk && $cpt$x86_64apk && $cpt$x86apk \
-&& $zipd$arm8apk lib/arme\* lib/x\* && $zipd$arm7apk lib/arm6\* lib/x\* && $zipd$x86_64apk lib/a\* lib/x86/\* && $zipd$x86apk lib/a\* lib/x86_\* \
+&& $zipd$arm8apk lib/arme\\* lib/x\\* && $zipd$arm7apk lib/arm6\\* lib/x\\* && $zipd$x86_64apk lib/a\\* lib/x86/\\* && $zipd$x86apk lib/a\\* lib/x86_\\* \
 && $algn$arm8apk $BUILD_DIR$arm8apk && $algn$arm7apk $BUILD_DIR$arm7apk && $algn$x86_64apk $BUILD_DIR$x86_64apk && $algn$x86apk $BUILD_DIR$x86apk \
 && $sign$arm8apk && $sign$arm7apk && $sign$x86_64apk && $sign$x86apk"
 	pr "$cmd"
@@ -615,7 +742,6 @@ patch_apk() {
 		return 1
 	fi
 }
-
 check_sig() {
 	local file=$1 pkg_name=$2
 	local sig
@@ -626,8 +752,162 @@ check_sig() {
 	fi
 }
 
+build_reseam() {
+	eval "declare -A args=${1#*=}"
+	local version="" pkg_name=""
+	local version_mode=${args[version]} app_name=${args[app_name]}
+	local app_name_l=${app_name,,}
+	app_name_l=${app_name_l// /-}
+	local table=${args[table]} arch=${args[arch]} arch_f=${args[arch]// /}
+	local dl_from=${args[dl_from]-}
+	local tried_dl=()
+
+	if [ "${args[build_mode]}" != apk ]; then
+		epr "Reseam profiles currently support build-mode = \"apk\" only."
+		return 1
+	fi
+
+	if [ "${args[pkg_name]}" ]; then
+		pkg_name="${args[pkg_name]}"
+	else
+		for dl_p in "${DL_SRCS[@]}"; do
+			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
+			if ! get_"${dl_p}"_resp "${args[${dl_p}_dlurl]}" || ! pkg_name=$(get_"${dl_p}"_pkg_name); then
+				args[${dl_p}_dlurl]=""
+				epr "ERROR: Could not find ${table} in ${dl_p}"
+				continue
+			fi
+			tried_dl+=("$dl_p")
+			dl_from=$dl_p
+			break
+		done
+	fi
+	if [ -z "$pkg_name" ]; then
+		epr "empty package name, not building ${table}."
+		return 1
+	fi
+	pr "Package name of '${table}' is '$pkg_name'"
+
+	local get_latest_ver=false
+	case "$version_mode" in
+		auto)
+			version=$(reseam_supported_version "${args[reseam_index_file]}" "${args[patches_tag]}" "$pkg_name")
+			if [ -z "$version" ]; then
+				epr "No supported version for '$pkg_name' was found in the Reseam release index."
+				return 1
+			fi
+			;;
+		latest)
+			get_latest_ver=true
+			;;
+		experimental)
+			epr "Reseam does not support version='experimental'. Use version='auto' or specify a version."
+			return 1
+			;;
+		*)
+			version=$version_mode
+			;;
+	esac
+	if [ "$get_latest_ver" = true ]; then
+		if ! isoneof "$dl_from" "${tried_dl[@]}"; then
+			if ! get_"${dl_from}"_resp "${args[${dl_from}_dlurl]}"; then
+				abort "ERROR: Could not get '${table}' from '${dl_from}'"
+			fi
+		fi
+		local pkgvers
+		pkgvers=$(get_"${dl_from}"_vers)
+		version=$(get_highest_ver <<<"$pkgvers") || version=$(head -1 <<<"$pkgvers")
+	fi
+	if [ -z "$version" ]; then
+		epr "empty version, not building ${table}."
+		return 1
+	fi
+
+	pr "Choosing version '${version}' for ${table}"
+	local version_f=${version// /}
+	version_f=${version_f#v}
+	local stock_apk="${TEMP_DIR}/${pkg_name}-${version_f}-${arch_f}.apk"
+	if [ ! -f "$stock_apk" ]; then
+		for dl_p in "${DL_SRCS[@]}"; do
+			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
+			pr "Downloading '${table}' from '${dl_p}'"
+			if ! isoneof "$dl_p" "${tried_dl[@]}"; then
+				if ! get_"${dl_p}"_resp "${args[${dl_p}_dlurl]}"; then
+					epr "ERROR: Could not get '${table}' from '${dl_p}'"
+					continue
+				fi
+			fi
+			if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver"; then
+				epr "ERROR: Could not download '${table}' from '${dl_p}' with version '${version}', arch '${arch}', dpi '${args[dpi]}'"
+				continue
+			fi
+			break
+		done
+		if [ ! -f "$stock_apk" ]; then
+			epr "Stock APK not found ($stock_apk)"
+			return 1
+		fi
+	fi
+
+	local sig_op
+	if [ -f "${stock_apk}.apkm" ]; then
+		rm -rf "${stock_apk}-zip" || :
+		unzip -j "${stock_apk}.apkm" -d "${stock_apk}-zip" >/dev/null || return 1
+		if ! sig_op=$(check_sig "${stock_apk}-zip/base.apk" "$pkg_name" 2>&1); then
+			epr "Not building ${table}, stock APK signature mismatch: $sig_op"
+			rm -rf "${stock_apk}-zip"
+			return 1
+		fi
+		rm -rf "${stock_apk}-zip" || :
+	else
+		if ! sig_op=$(check_sig "$stock_apk" "$pkg_name" 2>&1); then
+			epr "Not building ${table}, stock APK signature mismatch: $sig_op"
+			return 1
+		fi
+	fi
+
+	log "${table}: ${version}"
+	local patcher_args=() patch_type patch_flag patch_name
+	for patch_type in excluded included; do
+		patch_flag=--disable
+		[ "$patch_type" = included ] && patch_flag=--enable
+		while IFS= read -r patch_name; do
+			patch_name=${patch_name#\'}
+			patch_name=${patch_name%\'}
+			patch_name=${patch_name#\"}
+			patch_name=${patch_name%\"}
+			[ -n "$patch_name" ] && patcher_args+=("$patch_flag" "$patch_name")
+		done < <(list_args "${args[${patch_type}_patches]}")
+	done
+	[ "${args[exclusive_patches]}" = true ] && patcher_args+=(--preset none)
+
+	case "$arch" in
+		arm64-v8a) patcher_args+=(--abi arm64-v8a) ;;
+		arm-v7a) patcher_args+=(--abi armeabi-v7a) ;;
+		x86_64) patcher_args+=(--abi x86_64) ;;
+		x86) patcher_args+=(--abi x86) ;;
+	esac
+
+	while IFS= read -r custom_arg; do
+		[ -n "$custom_arg" ] && patcher_args+=("$custom_arg")
+	done < <(jq -r '.[]' <<<"${args[reseam_args]}")
+
+	local patched_apk="${TEMP_DIR}/${app_name_l}-rvx-anddea-${version_f}-${arch_f}.apk"
+	local apk_output="${BUILD_DIR}/${app_name_l}-${arch_f}-rvx-anddea.apk"
+	if ! patch_apk "$stock_apk" "$patched_apk" "" "${args[cli]}" "${args[ptjar]}" reseam "${args[trust_key]}" "${patcher_args[@]}"; then
+		epr "Building '${table}' failed."
+		return 1
+	fi
+	mv -f "$patched_apk" "$apk_output" || return 1
+	pr "Built ${table} (non-root): '$apk_output'"
+}
+
 build_rv() {
 	eval "declare -A args=${1#*=}"
+	if [ "${args[patcher]-legacy}" = reseam ]; then
+		build_reseam "$1"
+		return $?
+	fi
 	local version="" pkg_name=""
 	local mode_arg=${args[build_mode]} version_mode=${args[version]}
 	local app_name=${args[app_name]}
