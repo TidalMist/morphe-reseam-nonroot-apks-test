@@ -33,6 +33,8 @@ DEF_PATCHES_VER=$(toml_get "$main_config_t" patches-version) || DEF_PATCHES_VER=
 DEF_CLI_VER=$(toml_get "$main_config_t" cli-version) || DEF_CLI_VER="latest"
 DEF_PATCHES_SRC=$(toml_get "$main_config_t" patches-source) || DEF_PATCHES_SRC="ReVanced/revanced-patches"
 DEF_CLI_SRC=$(toml_get "$main_config_t" cli-source) || DEF_CLI_SRC="ReVanced/revanced-cli"
+DEF_RESEAM_CLI_SRC=$(toml_get "$main_config_t" reseam-cli-source) || DEF_RESEAM_CLI_SRC="Reseam/reseam"
+DEF_RESEAM_CLI_VER=$(toml_get "$main_config_t" reseam-cli-version) || DEF_RESEAM_CLI_VER="latest"
 DEF_RV_BRAND=$(toml_get "$main_config_t" rv-brand) || DEF_RV_BRAND="ReVanced"
 mkdir -p "$TEMP_DIR" "$BUILD_DIR"
 
@@ -73,16 +75,35 @@ for table_name in $(toml_get_table_names); do
 	fi
 
 	declare -A app_args=()
+	patcher=$(toml_get "$t" patcher) || patcher=legacy
+	if ! isoneof "$patcher" legacy reseam; then abort "unknown patcher '$patcher' for '$table_name'"; fi
 	patches_src=$(toml_get "$t" patches-source) || patches_src=$DEF_PATCHES_SRC
 	patches_ver=$(toml_get "$t" patches-version) || patches_ver=$DEF_PATCHES_VER
-	cli_src=$(toml_get "$t" cli-source) || cli_src=$DEF_CLI_SRC
-	cli_ver=$(toml_get "$t" cli-version) || cli_ver=$DEF_CLI_VER
-
-	if ! PREBUILTS="$(get_prebuilts "$cli_src" "$cli_ver" "$patches_src" "$patches_ver")"; then
-		epr "Could not get prebuilts"
-		continue
+	if [ "$patcher" = reseam ]; then
+		cli_src=$(toml_get "$t" reseam-cli-source) || cli_src=$DEF_RESEAM_CLI_SRC
+		cli_ver=$(toml_get "$t" reseam-cli-version) || cli_ver=$DEF_RESEAM_CLI_VER
+		if ! PREBUILTS="$(get_reseam_prebuilts "$cli_src" "$cli_ver" "$patches_src" "$patches_ver")"; then
+			epr "Could not get Reseam CLI and bundle for '$table_name'"
+			continue
+		fi
+		read -r cli_jar cli_tag patches_jar patches_tag reseam_index_file reseam_trust_key <<<"$PREBUILTS"
+		app_args[patches_src]=$patches_src
+		app_args[patches_tag]=$patches_tag
+		app_args[reseam_index_file]=$reseam_index_file
+		app_args[trust_key]=$reseam_trust_key
+		app_args[reseam_args]=$(jq -c '.[\"reseam-args\"] // []' <<<"$t")
+		jq -e '(.[\"reseam-args\"] // []) | (type == \"array\" and all(.[]; type == \"string\"))' <<<"$t" >/dev/null ||
+			abort "reseam-args must be an array of strings for '$table_name'"
+	else
+		cli_src=$(toml_get "$t" cli-source) || cli_src=$DEF_CLI_SRC
+		cli_ver=$(toml_get "$t" cli-version) || cli_ver=$DEF_CLI_VER
+		if ! PREBUILTS="$(get_prebuilts "$cli_src" "$cli_ver" "$patches_src" "$patches_ver")"; then
+			epr "Could not get prebuilts"
+			continue
+		fi
+		read -r patches_jar cli_jar <<<"$PREBUILTS"
 	fi
-	read -r patches_jar cli_jar <<<"$PREBUILTS"
+	app_args[patcher]=$patcher
 	app_args[cli]=$cli_jar
 	app_args[ptjar]=$patches_jar
 	app_args[rv_brand]=$(toml_get "$t" rv-brand) || app_args[rv_brand]=$DEF_RV_BRAND
