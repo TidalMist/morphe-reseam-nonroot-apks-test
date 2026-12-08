@@ -46,13 +46,15 @@ jobs:
         run: |
           DELIM="$(openssl rand -hex 3)"
 
+          RVX_PATCHES_TAG=$(grep -Pom1 '(?<=Reseam patches: anddea\\/revanced-patches@v)[^[:space:]]+' build.md)
+          RVX_RESEAM_CLI=$(grep -Pom1 '(?<=CLI: Reseam )[^[:space:]]+' build.md)
           if find build | grep -q .*rvx-anddea.apk; then
           echo "RVX_LOG<<${DELIM}${DELIM}" >> "$GITHUB_OUTPUT"
           grep -Pom1 '(?<=a: ).*' build.md >> "$GITHUB_OUTPUT"
-          echo '[Changelog](https://github.com/anddea/revanced-patches/releases/tag/v'$(grep -Pom1 '(?<=a\/revanced-patches\/patches-).*(?=\.mpp)' build.md)')' >> "$GITHUB_OUTPUT"
-          echo CLI: Morphe $(grep -Pom1 '(?<=p\/morphe-cli\/morphe-desktop-).*((?=-all\.jar)|(?=(?<!-all)\.jar))' build.md) >> "$GITHUB_OUTPUT"
-          echo Patches: anddea $(grep -Pom1 '(?<=a\/revanced-patches\/patches-).*(?=\.mpp)' build.md) >> "$GITHUB_OUTPUT"
-          echo "Install [Microg](https://github.com/MorpheApp/MicroG-RE/releases) for non-root YouTube" >> "$GITHUB_OUTPUT"
+          echo "[Changelog](https://github.com/anddea/revanced-patches/releases/tag/v${RVX_PATCHES_TAG})" >> "$GITHUB_OUTPUT"
+          echo "CLI: Reseam ${RVX_RESEAM_CLI}" >> "$GITHUB_OUTPUT"
+          echo "Patches: anddea ${RVX_PATCHES_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Install [ReVanced GmsCore](https://github.com/ReVanced/GmsCore/releases) for non-root YouTube" >> "$GITHUB_OUTPUT"
           echo "${DELIM}${DELIM}" >> "$GITHUB_OUTPUT"; fi
 
           if find build | grep -q .*rv.apk; then
@@ -82,7 +84,7 @@ jobs:
           echo "Install [Microg](https://github.com/ReVanced/GmsCore/releases) for non-root YouTube" >> "$GITHUB_OUTPUT"
           echo "${DELIM}${DELIM}${DELIM}${DELIM}${DELIM}" >> "$GITHUB_OUTPUT"; fi
           
-          echo "RVX_TAG=$(grep -Pom1 '(?<=a\/revanced-patches\/patches-).*(?=\.mpp)' build.md)-rvx-anddea" >> "$GITHUB_OUTPUT"
+          echo "RVX_TAG=${RVX_PATCHES_TAG}-rvx-anddea" >> "$GITHUB_OUTPUT"
           echo "RV_TAG=$(grep -Pom1 '(?<=d\/revanced-patches\/patches-).*(?=\.rvp)' build.md)-rv" >> "$GITHUB_OUTPUT"
           echo "MORPHE_TAG=$(grep -Pom1 '(?<=p\/morphe-patches\/patches-).*(?=\.mpp)' build.md)-morphe" >> "$GITHUB_OUTPUT"
           echo "RVX_A6_7_TAG=$(grep -Pom1 '(?<=1\/revanced-patches-android6-7\/patches-).*(?=\.rvp)' build.md)-rvx-a6-7" >> "$GITHUB_OUTPUT"
