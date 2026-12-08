@@ -75,8 +75,10 @@ for table_name in $(toml_get_table_names); do
 	fi
 
 	declare -A app_args=()
-	patcher=$(toml_get "$t" patcher) || patcher=legacy
-	if ! isoneof "$patcher" legacy reseam; then abort "unknown patcher '$patcher' for '$table_name'"; fi
+	patcher=$(toml_get "$t" patcher) || patcher=revanced-morphe
+	# Accept the previous selector as a compatibility alias for existing configs.
+	[ "$patcher" = legacy ] && patcher=revanced-morphe
+	if ! isoneof "$patcher" revanced-morphe reseam; then abort "unknown patcher '$patcher' for '$table_name' (use 'revanced-morphe' or 'reseam')"; fi
 	patches_src=$(toml_get "$t" patches-source) || patches_src=$DEF_PATCHES_SRC
 	patches_ver=$(toml_get "$t" patches-version) || patches_ver=$DEF_PATCHES_VER
 	if [ "$patcher" = reseam ]; then
