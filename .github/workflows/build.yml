@@ -46,7 +46,7 @@ jobs:
         run: |
           DELIM="$(openssl rand -hex 3)"
 
-          RVX_PATCHES_TAG=$(grep -Pom1 '(?<=Reseam patches: anddea\\/revanced-patches@v)[^[:space:]]+' build.md)
+          RVX_PATCHES_TAG=$(grep -Pom1 '(?<=Reseam patches: anddea/revanced-patches@v)[^[:space:]]+' build.md)
           RVX_RESEAM_CLI=$(grep -Pom1 '(?<=CLI: Reseam )[^[:space:]]+' build.md)
           if find build | grep -q .*rvx-anddea.apk; then
           echo "RVX_LOG<<${DELIM}${DELIM}" >> "$GITHUB_OUTPUT"
