@@ -37,7 +37,7 @@ reseam-args = [
 ]
 patcher = "reseam"
 rv-brand = "rvx-anddea"
-patcher-args = "-e 'Theme' -OdarkThemeColor=@color/m3_ref_palette_dynamic_neutral_variant6 -OlightThemeColor=@color/m3_ref_palette_dynamic_neutral_variant98"
+
 riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
@@ -79,7 +79,7 @@ reseam-args = [
 ]
 patcher = "reseam"
 rv-brand = "rvx-anddea"
-patcher-args = "-e 'Theme' -OdarkThemeColor=#FF0F0F0F"
+
 riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
@@ -100,7 +100,7 @@ reseam-args = [
 ]
 patcher = "reseam"
 rv-brand = "rvx-anddea"
-patcher-args = "-e 'Theme' -OdarkThemeColor=#FF212121"
+
 riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
@@ -113,7 +113,7 @@ remove-rv-integrations-checks = false
 [MaterialYou-morphe]
 app-name = "materiiaalyou"
 patches-source = "MorpheApp/morphe-patches"
-patcher = "reseam"
+cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=@android:color/system_neutral1_900 -OlightThemeColor=@android:color/system_neutral1_50"
@@ -127,7 +127,7 @@ excluded-patches = "'Change header' 'Custom branding'"
 [Darker-MaterialYou-morphe]
 app-name = "d-arker-materiiiaalyou"
 patches-source = "MorpheApp/morphe-patches"
-patcher = "reseam"
+cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=@color/m3_ref_palette_dynamic_neutral_variant6 -OlightThemeColor=@color/m3_ref_palette_dynamic_neutral_variant98"
@@ -141,7 +141,7 @@ excluded-patches = "'Change header' 'Custom branding'"
 [Black-morphe]
 app-name = "blacck"
 patches-source = "MorpheApp/morphe-patches"
-patcher = "reseam"
+cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 #patcher-args = "-e 'Theme' -OdarkThemeColor=@android:color/black"
@@ -155,7 +155,7 @@ excluded-patches = "'Change header' 'Custom branding'"
 [Dark-morphe]
 app-name = "daarrk"
 patches-source = "MorpheApp/morphe-patches"
-patcher = "reseam"
+cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=#FF0F0F0F"
@@ -169,7 +169,7 @@ excluded-patches = "'Change header' 'Custom branding'"
 [Grey-morphe]
 app-name = "greey"
 patches-source = "MorpheApp/morphe-patches"
-patcher = "reseam"
+cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=#FF212121"
