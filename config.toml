@@ -58,7 +58,7 @@ reseam-args = [
 ]
 patcher = "reseam"
 rv-brand = "rvx-anddea"
-#patcher-args = "-e 'Theme' -OdarkThemeColor=@android:color/black"
+# Theme color is set by the Reseam Theme.darkThemeColor option above.
 riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"

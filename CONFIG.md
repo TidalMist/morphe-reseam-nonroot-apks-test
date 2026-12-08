@@ -58,3 +58,26 @@ arch = "arm64-v8a"                                         # 'arm64-v8a', 'arm-v
 riplib = true                                              # enables ripping x86 and x86_64 libs from apks with j-hc revanced cli. default: true
 
 ```
+
+## Reseam patcher
+
+Use Reseam for patch repositories that publish signed `.reseam` bundles instead of legacy `.mpp` or `.rvp` files:
+
+```toml
+reseam-cli-source = "Reseam/reseam"
+reseam-cli-version = "latest"
+
+[Some-App]
+patcher = "reseam"
+patches-source = "owner/patches"
+patches-version = "dev"
+reseam-args = [
+  "--option", "GmsCore support.packageNameYouTube=app.example.youtube",
+  "--option", "GmsCore support.gmsCoreVendorGroupId=app.revanced",
+  "--enable", "Change version code",
+]
+```
+
+`reseam-args` is a TOML array of individual CLI arguments. Existing `included-patches` and `excluded-patches` options are also translated to Reseam's `--enable` and `--disable` arguments. The bundle signing key is read from the release's `patches.json` index and passed to Reseam as a trust key.
+
+Reseam builds currently run on GNU/Linux x86_64 (the GitHub Actions `ubuntu-latest` runner). With `arch = "all"`, Reseam keeps the APK's available ABIs in one universal APK; selecting a specific ABI passes Reseam's `--abi` option. Reseam output is signed with this repository's existing `ks.jhc.pk8` and matching certificate, converted to DER for the CLI. Keep the same package name and signing key when publishing updates to an already-installed app.
