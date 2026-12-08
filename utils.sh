@@ -269,10 +269,14 @@ config_update() {
 		PATCHES_VER=$(toml_get "$t" patches-version) || PATCHES_VER=$DEF_PATCHES_VER
 		local source_key="$PATCHES_SRC/$PATCHES_VER"
 		if [ "$PATCHER" = reseam ]; then
-			if [[ -v sources["$source_key"] ]]; then
-				if [ "${sources["$source_key"]}" = 1 ]; then upped+=("$table_name"); fi
+			local cli_src cli_ver cli_rel cli_release cli_tag cli_marker reseam_key
+			cli_src=$(toml_get "$t" reseam-cli-source) || cli_src=$DEF_RESEAM_CLI_SRC
+			cli_ver=$(toml_get "$t" reseam-cli-version) || cli_ver=$DEF_RESEAM_CLI_VER
+			reseam_key="$source_key|$cli_src/$cli_ver"
+			if [[ -v sources["$reseam_key"] ]]; then
+				if [ "${sources["$reseam_key"]}" = 1 ]; then upped+=("$table_name"); fi
 			else
-				sources["$source_key"]=0
+				sources["$reseam_key"]=0
 				local rv_rel="https://api.github.com/repos/${PATCHES_SRC}/releases"
 				if [ "$PATCHES_VER" = "dev" ]; then
 					last_patches=$(gh_req "$rv_rel" - | jq -e -r '.[0]') || continue
@@ -282,15 +286,29 @@ config_update() {
 					last_patches=$(gh_req "$rv_rel/tags/${PATCHES_VER#v}" -) || continue
 				fi
 				tag_name=$(jq -e -r '.tag_name | strings' <<<"$last_patches") || abort "config_update error: No Reseam release tag"
-				local bundle_name marker
-				bundle_name=$(jq -er '[.assets[]? | select(.name | endswith(".reseam")) | .name] | if length == 1 then .[0] else error("Expected one .reseam bundle asset") end' <<<"$last_patches") || abort "config_update error: invalid Reseam release assets"
+				jq -e '[.assets[]? | select(.name | endswith(".reseam"))] | length == 1' <<<"$last_patches" >/dev/null ||
+					abort "config_update error: expected one .reseam bundle asset"
+
+				cli_rel="https://api.github.com/repos/${cli_src}/releases"
+				if [ "$cli_ver" = "dev" ]; then
+					cli_release=$(gh_req "$cli_rel" - | jq -e -r '.[0]') || continue
+				elif [ "$cli_ver" = "latest" ]; then
+					cli_release=$(gh_req "$cli_rel/latest" -) || continue
+				else
+					cli_release=$(gh_req "$cli_rel/tags/${cli_ver#v}" -) || continue
+				fi
+				cli_tag=$(jq -e -r '.tag_name | strings' <<<"$cli_release") || abort "config_update error: No Reseam CLI release tag"
+				jq -e '[.assets[]? | select(.name == "reseam-linux-x64")] | length == 1' <<<"$cli_release" >/dev/null ||
+					abort "config_update error: Reseam CLI release has no unique Linux x64 binary"
+
 				marker="Reseam patches: ${PATCHES_SRC}@${tag_name}"
-				if ! grep -Fqx "$marker" build.md; then
-					sources["$source_key"]=1
+				cli_marker="CLI: Reseam ${cli_tag#v}"
+				if ! grep -Fqx "$marker" build.md || ! grep -Fqx "$cli_marker" build.md; then
+					sources["$reseam_key"]=1
 					prcfg=true
 					upped+=("$table_name")
 				else
-					echo "$marker" >>"$TEMP_DIR"/skipped
+					echo "$marker / $cli_marker" >>"$TEMP_DIR"/skipped
 				fi
 			fi
 			continue
