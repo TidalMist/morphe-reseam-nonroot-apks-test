@@ -7,7 +7,14 @@ BIN_DIR="bin"
 BUILD_DIR="build"
 DL_SRCS=("direct" "archive" "apkmirror")
 
-if [ "${GITHUB_TOKEN-}" ]; then GH_HEADER="Authorization: token ${GITHUB_TOKEN}"; else GH_HEADER=; fi
+if [ "${GH_TOKEN-}" ]; then
+	GH_HEADER="Authorization: token ${GH_TOKEN}"
+elif [ "${GITHUB_TOKEN-}" ]; then
+	GH_HEADER="Authorization: token ${GITHUB_TOKEN}"
+else
+	GH_HEADER=
+fi
+if [ "${GH_REPO-}" ]; then GITHUB_REPOSITORY="${GH_REPO}"; fi
 NEXT_VER_CODE=${NEXT_VER_CODE:-$(date +'%Y%m%d')}
 OS=$(uname -o)
 
