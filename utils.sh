@@ -712,6 +712,7 @@ get_direct_resp() { __DIRECT_APKNAME__=$(awk -F/ '{print $NF}' <<<"$1"); }
 
 patch_apk() {
 	local stock_input=$1 patched_apk=$2 patcher_args=$3 cli_jar=$4 patches_jar=$5
+	# Reseam patching path.
 	if [ "${6-}" = reseam ]; then
 		local trust_key=${7-}
 		local signing_cert="${TEMP_DIR}/ks.jhc.x509.der"
