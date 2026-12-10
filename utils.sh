@@ -381,7 +381,7 @@ _apkmirror_flaresolverr_get() {
 	fi
 	APKMIRROR_COOKIE_HEADER=$(jq -r '[.solution.cookies[]? | "\(.name)=\(.value)"] | join("; ")' <<<"$response")
 	APKMIRROR_USER_AGENT=$(jq -r '.solution.userAgent // empty' <<<"$response")
-	printf '%s' "$html"
+	APKMIRROR_RESPONSE=$html
 }
 
 apkmirror_req() {
@@ -397,10 +397,11 @@ apkmirror_req() {
 	fi
 	if [ -z "$response" ]; then
 		epr "Direct APKMirror request failed; trying FlareSolverr: $url"
-		response=$(_apkmirror_flaresolverr_get "$url") || return 1
+		_apkmirror_flaresolverr_get "$url" || return 1
+		response=$APKMIRROR_RESPONSE
 	fi
 	if [ "$output" = "-" ]; then
-		printf '%s\\n' "$response"
+		printf '%s\n' "$response"
 		return 0
 	fi
 	tmp="$(dirname "$output")/tmp.$(basename "$output").$"
