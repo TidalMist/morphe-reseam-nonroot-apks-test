@@ -59,51 +59,59 @@ riplib = true                                              # enables ripping x86
 
 ```
 
-## Reseam patcher
+## Automatic patch engine detection
 
-A profile selects its patch engine with the patcher setting:
-- revanced-morphe uses the ReVanced/Morphe CLI and .rvp / .mpp patch bundle.
-- reseam uses the Reseam CLI and signed .reseam bundles.
-Both are independent, first-class patching paths. legacy remains accepted as an alias for revanced-morphe for older configs.
+The builder detects the patch engine from the file extension of the patch bundle attached to the selected GitHub Release. You do not need a `patcher` setting in app profiles.
 
-Example configuration:
+- `.reseam` selects the Reseam CLI and signed Reseam bundle workflow.
+- `.rvp` selects the ReVanced/Morphe patching workflow with a ReVanced-compatible CLI.
+- `.mpp` selects the ReVanced/Morphe patching workflow with the Morphe CLI by default.
 
-  reseam-cli-source = "Reseam/reseam"
-  reseam-cli-version = "latest"
+The ReVanced and Morphe patching workflows remain separate from Reseam. ReVanced/Morphe share the existing CLI-based build and post-processing path; the selected bundle format determines the default CLI source. An explicit per-profile `cli-source` still takes precedence.
 
-  [Some-App]
-  patcher = "reseam"
-  patches-source = "owner/patches"
-  patches-version = "latest"
-  reseam-bundles = ["owner/patches", "another-owner/extra-patches"]
-  reseam-index-url = "https://example.org/patches.json"
-  reseam-options-file = "reseam-options.json"
-  reseam-args = ["--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube"]
+The optional `patcher` key is retained only as a compatibility assertion for existing custom configs. If present, it must agree with the detected release format. It is not required in normal profiles. Unknown formats, mixed formats across `reseam-bundles`, or ambiguous release assets stop the profile instead of choosing an arbitrary file.
 
-Each configured source contributes every .reseam asset in the selected release. Its patches.json supplies the bundle trust key; reseam-index-url can be used when the release does not contain that asset. The builder checks patch names and option keys against the combined bundle catalogs. Builder-managed arguments (--bundle, --trust, --output, --key, --cert, --abi) must not be supplied in reseam-args.
+Reseam settings:
+
+```toml
+reseam-cli-source = "Reseam/reseam"
+reseam-cli-version = "latest"
+
+[Some-App]
+patches-source = "owner/patches"
+patches-version = "latest"
+reseam-bundles = ["owner/patches", "another-owner/extra-patches"]
+reseam-index-url = "https://example.org/patches.json"
+reseam-options-file = "reseam-options.json"
+reseam-args = ["--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube"]
+```
+
+Each configured source contributes every `.reseam` asset in the selected release. Its `patches.json` supplies the bundle trust key; `reseam-index-url` can be used when the release does not contain that asset. The builder checks patch names and option keys against the combined bundle catalogs. Builder-managed arguments (`--bundle`, `--trust`, `--output`, `--key`, `--cert`, `--abi`) must not be supplied in `reseam-args`.
 
 The optional options file has this shape:
 
-  {
-    "patches": {
-      "Theme": {
-        "enabled": true,
-        "options": {
-          "darkThemeColor": "#FF000000"
-        }
-      },
-      "GmsCore support": {
-        "options": {
-          "packageNameYouTube": "app.rvx.android.youtube"
-        }
+```json
+{
+  "patches": {
+    "Theme": {
+      "enabled": true,
+      "options": {
+        "darkThemeColor": "#FF000000"
+      }
+    },
+    "GmsCore support": {
+      "options": {
+        "packageNameYouTube": "app.rvx.android.youtube"
       }
     }
   }
+}
+```
 
-Unknown patch names or option keys stop the build instead of being silently ignored. Existing included-patches, excluded-patches, exclusive-patches, and reseam-args remain supported.
+Unknown patch names or option keys stop the build instead of being silently ignored. Existing `included-patches`, `excluded-patches`, `exclusive-patches`, and `reseam-args` remain supported.
 
 Reseam requires the Linux x86_64 CLI. Termux on ARM devices cannot execute it; use GitHub Actions on ubuntu-latest for Reseam profiles. ReVanced/Morphe requires Android SDK Build Tools available through ANDROID_HOME or ANDROID_SDK_ROOT.
 
-With arch = "all", the selected patcher runs once to produce a universal APK. A shared post-processing stage discovers the native ABIs actually present and creates one signed, aligned APK per ABI. For an explicit architecture, Reseam receives its matching --abi value and the post-processing stage verifies that only that ABI remains. arch = "both" continues to run separate arm64-v8a and arm-v7a builds. The universal intermediate is not published.
+With `arch = "all"`, the selected patcher runs once to produce a universal APK. A shared post-processing stage discovers the native ABIs actually present and creates one signed, aligned APK per ABI. For an explicit architecture, Reseam receives its matching `--abi` value and the post-processing stage verifies that only that ABI remains. `arch = "both"` continues to run separate arm64-v8a and arm-v7a builds. The universal intermediate is not published.
 
-Every final APK is checked for ZIP integrity, package identity, ABI contents, 16 KiB native-library alignment, and signature. The existing ks.jhc.pk8 and ks.jhc.x509.pem signing identity is retained. Use output-package-name in a profile if the patched package identity differs from the patcher's known default.
+Every final APK is checked for ZIP integrity, package identity, ABI contents, 16 KiB native-library alignment, and signature. The existing `ks.jhc.pk8` and `ks.jhc.x509.pem` signing identity is retained. Use `output-package-name` in a profile if the patched package identity differs from the patcher's known default.
