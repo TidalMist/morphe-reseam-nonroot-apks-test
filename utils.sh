@@ -1020,7 +1020,7 @@ build_reseam() {
 		epr "Building '${table}' failed."
 		return 1
 	fi
-	if ! publish_patched_apk "$patched_apk" "$app_name_l" "$rv_brand_f" "$arch_group" "$arch" "$pkg_name" false "${args[output_package_name]-}"; then
+	if ! publish_patched_apk "$patched_apk" "$app_name_l" "$rv_brand_f" "$arch_group" "$arch" "$pkg_name" true "${args[output_package_name]-}"; then
 		epr "APK post-processing failed for '${table}'."
 		return 1
 	fi
