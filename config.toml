@@ -176,6 +176,7 @@ included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [MaterialYou-rv]
+enabled = false
 app-name = "materiialyou"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
@@ -189,6 +190,7 @@ included-patches = "'Change version code'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Darker-MaterialYou-rv]
+enabled = false
 app-name = "d-arker-materiiialyou"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
@@ -202,6 +204,7 @@ included-patches = "'Change version code'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Black-rv]
+enabled = false
 app-name = "blaack"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
@@ -215,6 +218,7 @@ included-patches = "'Change version code'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Dark-rv]
+enabled = false
 app-name = "daark"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
@@ -228,6 +232,7 @@ included-patches = "'Change version code'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Grey-rv]
+enabled = false
 app-name = "grrey"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
