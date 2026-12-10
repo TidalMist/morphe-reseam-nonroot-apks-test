@@ -626,33 +626,55 @@ dl_uptodown() {
 get_uptodown_pkg_name() { $HTMLQ --text "tr.full:nth-child(1) > td:nth-child(3)" <<<"$__UPTODOWN_RESP_PKG__"; }
 
 # -------------------- archive --------------------
+_archive_listing_paths() {
+	sed -n 's;^<a href="\\(.*\\)"[^"]*;\\1;p' <<<"$1"
+}
 dl_archive() {
-	local url=$1 version=$2 output=$3 arch=$4
-	local path version=${version// /}
-
-	if [ -f "${output}.apkm" ]; then
-		merge_splits "${output}.apkm" "$output"
-		return 0
-	fi
-
-	if ! path=$(grep -m1 "${version_f#v}-${arch// /}" <<<"$__ARCHIVE_RESP__"); then
-		path=$(grep -m1 "${version_f#v}-all" <<<"$__ARCHIVE_RESP__") || return 1
-	fi
-
-	if [ "${path##*.}" = "apkm" ]; then
-		req "${url}/${path}" "${output}.apkm" || return 1
-		merge_splits "${output}.apkm" "$output"
-	else
-		req "${url}/${path}" "${output}" || return 1
-	fi
+	local urls=$1 version=$2 output=$3 arch=$4
+	local url response paths path version=${version// /}
+	while IFS= read -r url; do
+		[ -n "$url" ] || continue
+		response=$(req "$url" -) || continue
+		[ -n "$response" ] || continue
+		paths=$(_archive_listing_paths "$response")
+		if ! path=$(grep -m1 "${version_f#v}-${arch// /}" <<<"$paths"); then
+			path=$(grep -m1 "${version_f#v}-all" <<<"$paths") || continue
+		fi
+		rm -f "$output" "${output}.apkm"
+		if [ "${path##*.}" = apkm ]; then
+			if req "${url}/${path}" "${output}.apkm" && merge_splits "${output}.apkm" "$output"; then
+				return 0
+			fi
+		else
+			if req "${url}/${path}" "$output"; then return 0; fi
+		fi
+		rm -f "$output" "${output}.apkm"
+		wpr "Archive URL did not provide a usable APK: $url"
+	done <<<"$urls"
+	return 1
 }
 get_archive_resp() {
-	__ARCHIVE_PKG_NAME__=$(awk -F/ '{print $NF}' <<<"$1")
-	local r
-	r=$(req "$1" -)
-	if [ -z "$r" ]; then return 1; else __ARCHIVE_RESP__=$(sed -n 's;^<a href="\(.*\)"[^"]*;\1;p' <<<"$r"); fi
+	__ARCHIVE_URLS__=$1
+	local url response
+	while IFS= read -r url; do
+		[ -n "$url" ] || continue
+		response=$(req "$url" -) || continue
+		if [ -n "$response" ]; then
+			__ARCHIVE_RESP__=$(_archive_listing_paths "$response")
+			__ARCHIVE_PKG_NAME__=$(awk -F/ '{print $NF}' <<<"$url")
+			return 0
+		fi
+	done <<<"$__ARCHIVE_URLS__"
+	return 1
 }
-get_archive_vers() { sed 's/^[^-]*-//;s/-\(all\|arm64-v8a\|arm-v7a\)\.\(apk\|apkm\)//g' <<<"$__ARCHIVE_RESP__"; }
+get_archive_vers() {
+	local url response
+	while IFS= read -r url; do
+		[ -n "$url" ] || continue
+		response=$(req "$url" -) || continue
+		_archive_listing_paths "$response"
+	done <<<"$__ARCHIVE_URLS__" | sed 's/^[^-]*-//;s/-\\(all\\|arm64-v8a\\|arm-v7a\\)\\.\\(apk\\|apkm\\)//g' | sort -u
+}
 get_archive_pkg_name() { echo "$__ARCHIVE_PKG_NAME__"; }
 
 # -------------------- direct --------------------
