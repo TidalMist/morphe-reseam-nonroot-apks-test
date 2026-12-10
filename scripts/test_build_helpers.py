@@ -222,6 +222,23 @@ JSON
                 self.assertEqual(profile.get("patches-source"), "MorpheApp/morphe-patches")
                 self.assertEqual(profile.get("rv-brand"), "morphe")
 
+    def test_reseam_uses_temporary_ecdsa_key_and_preserves_jhc_keypair(self) -> None:
+        result = self._utils_bash(
+            """openssl ecparam -name prime256v1 -genkey -noout -out original.pem
+            openssl pkcs8 -topk8 -nocrypt -in original.pem -outform DER -out "$CWD/ks.jhc.pk8"
+            openssl req -new -x509 -key original.pem -out "$CWD/ks.jhc.x509.pem" -days 30 -subj /CN=JHC
+            cp "$CWD/ks.jhc.pk8" "$TEMP_DIR/original.pk8"
+            cp "$CWD/ks.jhc.x509.pem" "$TEMP_DIR/original.pem"
+            _reseam_create_temporary_signing_identity
+            openssl pkey -inform DER -in "$RESEAM_SIGNING_KEY" -text -noout | grep -q 'prime256v1'
+            openssl x509 -inform DER -in "$RESEAM_SIGNING_CERT" -noout >/dev/null
+            cmp "$CWD/ks.jhc.pk8" "$TEMP_DIR/original.pk8"
+            cmp "$CWD/ks.jhc.x509.pem" "$TEMP_DIR/original.pem"
+            [[ "$RESEAM_SIGNING_KEY" != "$CWD/ks.jhc.pk8" ]]
+            [[ "$RESEAM_SIGNING_CERT" != "$CWD/ks.jhc.x509.pem" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_patch_format_detects_reseam_assets(self) -> None:
         result = self._bash(
             """gh_req() { echo '{"assets":[{"name":"patches-1.reseam"},{"name":"patches-2.reseam"},{"name":"patches.json"}]}'; }
