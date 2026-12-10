@@ -15,7 +15,6 @@ reseam-args = [
   "--option", "Theme.lightThemeColor=@android:color/system_neutral1_50",
 ]
 rv-brand = "rvx-anddea"
-riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
@@ -36,7 +35,6 @@ reseam-args = [
 ]
 rv-brand = "rvx-anddea"
 
-riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
@@ -56,7 +54,6 @@ reseam-args = [
 ]
 rv-brand = "rvx-anddea"
 # Theme color is set by the Reseam Theme.darkThemeColor option above.
-riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
@@ -76,7 +73,6 @@ reseam-args = [
 ]
 rv-brand = "rvx-anddea"
 
-riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
@@ -96,7 +92,6 @@ reseam-args = [
 ]
 rv-brand = "rvx-anddea"
 
-riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
@@ -112,7 +107,6 @@ cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=@android:color/system_neutral1_900 -OlightThemeColor=@android:color/system_neutral1_50"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -126,7 +120,6 @@ cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=@color/m3_ref_palette_dynamic_neutral_variant6 -OlightThemeColor=@color/m3_ref_palette_dynamic_neutral_variant98"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -140,7 +133,6 @@ cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 #patcher-args = "-e 'Theme' -OdarkThemeColor=@android:color/black"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -154,7 +146,6 @@ cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=#FF0F0F0F"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -168,7 +159,6 @@ cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=#FF212121"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -182,7 +172,6 @@ cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
 rv-brand = "rv"
 patcher-args = "-e 'Theme' -O'Dark theme background color'=@android:color/system_neutral1_900 -O'Light theme background color'=@android:color/system_neutral1_50"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -196,7 +185,6 @@ cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
 rv-brand = "rv"
 patcher-args = "-e 'Theme' -O'Dark theme background color'=@color/m3_ref_palette_dynamic_neutral_variant6 -O'Light theme background color'=@color/m3_ref_palette_dynamic_neutral_variant98"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -210,7 +198,6 @@ cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
 rv-brand = "rv"
 patcher-args = "-e 'Theme' -O'Dark theme background color'=@android:color/black"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -224,7 +211,6 @@ cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
 rv-brand = "rv"
 patcher-args = "-e 'Theme' -O'Dark theme background color'=#FF0F0F0F"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -238,7 +224,6 @@ cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
 rv-brand = "rv"
 patcher-args = "-e 'Theme' -O'Dark theme background color'=#FF212121"
-riplib = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.youtube"
@@ -254,7 +239,6 @@ patches-source = "kitadai31/revanced-patches-android6-7"
 cli-source = "inotia00/revanced-cli"
 rv-brand = "rvx-a6-7"
 version = "17.34.36"
-riplib = false
 patcher-args = "-e 'Theme' -OdarkThemeBackgroundColor=@android:color/black"
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube/"
@@ -271,7 +255,6 @@ patches-source = "kitadai31/revanced-patches-android6-7"
 cli-source = "inotia00/revanced-cli"
 rv-brand = "rvx-a6-7"
 version = "17.34.36"
-riplib = false
 build-mode = "apk"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube/"
 uptodown-dlurl = "https://youtube.en.uptodown.com/android"
