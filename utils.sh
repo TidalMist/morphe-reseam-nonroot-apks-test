@@ -889,8 +889,37 @@ patch_apk() {
 		fi
 		_reseam_create_temporary_signing_identity || return 1
 		local -a cmd=( "$cli_jar" patch "$stock_input" )
-		local bundle_path trust_key
-		while IFS=
+		local bundle_path trust_key bundle_count
+		bundle_count=$(jq -er '.bundles | if type == "array" then length else error("invalid bundles") end' "$metadata_file") || {
+			epr "Could not read Reseam bundle metadata."
+			return 1
+		}
+		if [ "$bundle_count" -eq 0 ]; then
+			epr "No Reseam bundles were found in metadata: $metadata_file"
+			return 1
+		fi
+		while IFS=$'\t' read -r bundle_path trust_key; do
+			[ -n "$bundle_path" ] || continue
+			if [ ! -s "$bundle_path" ] || [ -z "$trust_key" ]; then
+				epr "Reseam bundle metadata contains a missing bundle or trust key."
+				return 1
+			fi
+			cmd+=(--bundle "$bundle_path" --trust "$trust_key")
+		done < <(jq -r '.bundles[] | [.path,.trust_key] | @tsv' "$metadata_file")
+		cmd+=(--output "$patched_apk" --key "$RESEAM_SIGNING_KEY" --cert "$RESEAM_SIGNING_CERT" "$@")
+		pr "Patching with Reseam CLI"
+		if RUST_LOG=info "${cmd[@]}"; then
+			[ -s "$patched_apk" ] || {
+				epr "Reseam CLI did not create the expected APK."
+				return 1
+			}
+			return 0
+		fi
+		rm -f "$patched_apk"
+		return 1
+	fi
+
+	local cli_name
 	local rv_cli_v6=""
 	cli_name=$(basename "$cli_jar")
 	if [ "${cli_name::8}" = revanced ]; then
