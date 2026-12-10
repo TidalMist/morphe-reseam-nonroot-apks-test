@@ -133,7 +133,11 @@ get_prebuilts() {
 				fi
 			fi
 			if [ "$(jq 'length' <<<"$matches")" -eq 0 ]; then
-				epr "No .$patches_ext patch bundle was found in the selected release."
+				if [ "$tag" = "Patches" ]; then
+					epr "No .$patches_ext patch bundle was found in the selected release."
+				else
+					epr "No CLI asset was found in the selected release."
+				fi
 				return 1
 			elif [ "$(jq 'length' <<<"$matches")" -ne 1 ] && [ "$tag" = "Patches" ]; then
 				epr "More than one .$patches_ext patch bundle was found; refusing to choose an arbitrary asset."
