@@ -83,6 +83,58 @@ list_args() {{ tr -d '\\t\\r' <<<"$1" | tr -s ' ' | sed 's/" "/"\\n"/g' | sed 's
 '''
         return subprocess.run([BASH, "-lc", command], env=self.env, text=True, capture_output=True)
 
+    def _utils_bash(self, body: str) -> subprocess.CompletedProcess[str]:
+        command = f'''
+source "{ROOT / "utils.sh"}"
+CWD="{self.root}"
+TEMP_DIR="{self.temp_dir}"
+BIN_DIR="{ROOT / "bin"}"
+REMOVE_RV_INTEGRATIONS_CHECKS=false
+{body}
+'''
+        return subprocess.run([BASH, "-lc", command], env=self.env, text=True, capture_output=True)
+
+    def test_prebuilts_resolve_current_release_instead_of_stale_cache(self) -> None:
+        result = self._utils_bash(
+            """mkdir -p "$TEMP_DIR/morpheapp-rv"
+            printf stale > "$TEMP_DIR/morpheapp-rv/patches-1.0.0.mpp"
+            printf stale > "$TEMP_DIR/morpheapp-rv/morphe-desktop-1.0.0-all.jar"
+            gh_req() {
+                case "$1" in
+                    */MorpheApp/morphe-patches/releases/latest)
+                        echo '{"tag_name":"v2.5.0","assets":[{"name":"patches-2.5.0.mpp","browser_download_url":"https://download/patches"}]}';;
+                    */MorpheApp/morphe-cli/releases/latest)
+                        echo '{"tag_name":"v2.6.3","assets":[{"name":"morphe-desktop-2.6.3-all.jar","browser_download_url":"https://download/cli"}]}';;
+                    *) return 1;;
+                esac
+            }
+            gh_dl() { printf downloaded > "$1"; }
+            output=$(get_prebuilts MorpheApp/morphe-cli latest MorpheApp/morphe-patches latest mpp 2>/dev/null)
+            [[ "$output" == *"patches-2.5.0.mpp"* && "$output" == *"morphe-desktop-2.6.3-all.jar"* ]]
+            [[ -s "$TEMP_DIR/morpheapp-rv/patches-2.5.0.mpp" ]]
+            [[ -s "$TEMP_DIR/morpheapp-rv/morphe-desktop-2.6.3-all.jar" ]]
+            [[ -f "$TEMP_DIR/morpheapp-rv/patches-1.0.0.mpp" ]]
+            [[ -f "$TEMP_DIR/morpheapp-rv/morphe-desktop-1.0.0-all.jar" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_prebuilts_reject_ambiguous_cli_jars(self) -> None:
+        result = self._utils_bash(
+            """gh_req() {
+                case "$1" in
+                    */MorpheApp/morphe-patches/releases/latest)
+                        echo '{"tag_name":"v2.5.0","assets":[{"name":"patches-2.5.0.mpp","browser_download_url":"https://download/patches"}]}';;
+                    */MorpheApp/morphe-cli/releases/latest)
+                        echo '{"tag_name":"v2.6.3","assets":[{"name":"morphe-cli.jar","browser_download_url":"https://download/one"},{"name":"morphe-desktop.jar","browser_download_url":"https://download/two"}]}';;
+                    *) return 1;;
+                esac
+            }
+            gh_dl() { printf downloaded > "$1"; }
+            get_prebuilts MorpheApp/morphe-cli latest MorpheApp/morphe-patches latest mpp"""
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no unique -all.jar", result.stderr)
+
     def test_patch_format_detects_reseam_assets(self) -> None:
         result = self._bash(
             """gh_req() { echo '{"assets":[{"name":"patches-1.reseam"},{"name":"patches-2.reseam"},{"name":"patches.json"}]}'; }
