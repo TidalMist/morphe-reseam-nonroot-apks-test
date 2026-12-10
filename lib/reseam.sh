@@ -133,7 +133,19 @@ reseam_catalog() {
 		rm -rf "$work_dir"
 		return 1
 	fi
-	if ! jq -s '{patches: [.[].patches[]]}' "${catalog_files[@]}" >"$catalog_file"; then
+	if ! jq -s '
+		def same_patch($left; $right):
+			($left.id != null and $right.id != null and $left.id == $right.id)
+			or ($left.name != null and $right.name != null and $left.name == $right.name);
+		reduce (.[].patches[]) as $patch
+			({patches: []};
+				if any(.patches[]; same_patch(.; $patch)) then
+					if any(.patches[]; same_patch(.; $patch) and . != $patch) then
+						error("conflicting definitions for Reseam patch: " + ($patch.name // $patch.id // "unknown"))
+					else . end
+				else .patches += [$patch] end)
+	' "${catalog_files[@]}" >"$catalog_file"; then
+		epr "Could not merge Reseam patch catalogs without conflicts."
 		rm -rf "$work_dir"
 		return 1
 	fi
