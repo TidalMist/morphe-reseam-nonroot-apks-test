@@ -449,21 +449,36 @@ apkmirror_req() {
 }
 
 apkmirror_download() {
-	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/} cookie_header="" user_agent=""
-	local session_dir=${TEMP_DIR:-/tmp}
-	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
-	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
-	case "$url" in
-		https://apkmirror.com/*|https://*.apkmirror.com/*) ;;
-		*) cookie_header=""; user_agent="" ;;
-	esac
-	if [ -n "$cookie_header" ]; then
-		_req "$url" "$output" \
-			-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
-			-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header"
-	else
-		req "$url" "$output"
-	fi
+	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
+	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok
+	(
+		flock 9 || exit 1
+		for attempt in 1 2; do
+			cookie_header=""
+			user_agent=""
+			[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
+			[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
+			case "$url" in
+				https://apkmirror.com/*|https://*.apkmirror.com/*) ;;
+				*) cookie_header="" ;;
+			esac
+			rm -f "$output"
+			if [ -n "$cookie_header" ]; then
+				_req "$url" "$output" \
+					-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
+					-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header" && [ -s "$output" ] && exit 0
+			else
+				req "$url" "$output" && [ -s "$output" ] && exit 0
+			fi
+			rm -f "$output"
+			if [ "$attempt" -eq 1 ]; then
+				epr "APKMirror download rejected; refreshing browser session from: $referer"
+				apkmirror_req "$referer" - >/dev/null || break
+			fi
+		done
+		epr "APKMirror binary download failed after refreshing the session: $url"
+		exit 1
+	) 9>"$session_dir/apkmirror-download.lock"
 }
 _is_zip_archive() {
 	local file=$1 magic
@@ -656,10 +671,11 @@ dl_apkmirror() {
 		resp=$(apkmirror_req "$dlurl" -)
 	fi
 	url=$(echo "$resp" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn") || return 1
+	local download_referer=$url
 	url=$(apkmirror_req "$url" - | $HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]") || return 1
 
 	if [ "$is_bundle" = true ]; then
-		apkmirror_download "$url" "${output}.apkm" || return 1
+		apkmirror_download "$url" "${output}.apkm" "$download_referer" || return 1
 		if ! _is_zip_archive "${output}.apkm"; then
 			epr "APKMirror returned invalid bundle content instead of an APKM archive."
 			rm -f "${output}.apkm"
