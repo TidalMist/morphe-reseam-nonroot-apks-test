@@ -30,8 +30,8 @@ if [ ! -f "$HOME/.rvmm_$(date '+%Y%m')" ]; then
 	pkg install -y openssl git wget curl jq openjdk-17 zip unzip coreutils findutils
 	: >"$HOME/.rvmm_$(date '+%Y%m')"
 fi
-if grep -Eq '^[[:space:]]*patcher[[:space:]]*=[[:space:]]*"reseam"' config.toml && [ "$(uname -m)" != x86_64 ]; then
-	pr "This device cannot run the Linux x86_64 Reseam CLI. Disable Reseam profiles or run them in GitHub Actions on ubuntu-latest."
+if [ "$(uname -m)" != x86_64 ]; then
+	pr "Patch engines are detected from release bundle assets. Any enabled profile resolving to .reseam requires Linux x86_64 and must run in GitHub Actions on ubuntu-latest."
 fi
 if [ -z "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ]; then
 	pr "ANDROID_HOME/ANDROID_SDK_ROOT is not set. APK publication requires Android Build Tools (aapt2, zipalign, apksigner)."
