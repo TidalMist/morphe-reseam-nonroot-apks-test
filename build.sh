@@ -164,7 +164,7 @@ for table_name in $(toml_get_table_names); do
 				archive_urls[i]=${archive_urls[i]%download}
 				archive_urls[i]=${archive_urls[i]%/}
 			done
-			app_args[archive_dlurl]=$(printf '%s\\n' "${archive_urls[@]}")
+			app_args[archive_dlurl]=$(printf '%s\n' "${archive_urls[@]}")
 			app_args[dl_from]=archive
 		elif app_args[${dl_from}_dlurl]=$(toml_get "$t" "${dl_from}-dlurl"); then
 			app_args[${dl_from}_dlurl]=${app_args[${dl_from}_dlurl]%/}
