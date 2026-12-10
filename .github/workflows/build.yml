@@ -6,8 +6,18 @@ on:
         type: boolean
         required: false
         default: true
+      publish:
+        type: boolean
+        required: false
+        default: true
 
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish APKs and update releases/changelog after building
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   run:
@@ -110,7 +120,7 @@ jobs:
           cp -f build.md build.tmp
 
       - name: Upload rvx-a6-7 to release
-        if: ${{ steps.get_output.outputs.RVX_A6_7_LOG != '' }}
+        if: ${{ inputs.publish && steps.get_output.outputs.RVX_A6_7_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RVX_A6_7_LOG }}
@@ -123,7 +133,7 @@ jobs:
           make_latest: false
 
       - name: Upload rv to release
-        if: ${{ steps.get_output.outputs.RV_LOG != '' }}
+        if: ${{ inputs.publish && steps.get_output.outputs.RV_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RV_LOG }}
@@ -136,7 +146,7 @@ jobs:
           make_latest: false
 
       - name: Upload morphe to release
-        if: ${{ steps.get_output.outputs.MORPHE_LOG != '' }}
+        if: ${{ inputs.publish && steps.get_output.outputs.MORPHE_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.MORPHE_LOG }}
@@ -149,7 +159,7 @@ jobs:
           make_latest: true
 
       - name: Upload rvx to release
-        if: ${{ steps.get_output.outputs.RVX_LOG != '' }}
+        if: ${{ inputs.publish && steps.get_output.outputs.RVX_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RVX_LOG }}
@@ -162,17 +172,20 @@ jobs:
           make_latest: false
 
       - name: Update changelog
+        if: ${{ inputs.publish }}
         id: update_config
         run: |
           git checkout -f update || git switch --discard-changes --orphan update
           cp -f build.tmp build.md
 
       - uses: stefanzweifel/git-auto-commit-action@v7
+        if: ${{ inputs.publish }}
         with:
           branch: update
           file_pattern: build.md
 
       - name: Delete older releases ai
+        if: ${{ inputs.publish }}
         uses: actions/github-script@v9
         with:
           script: |
