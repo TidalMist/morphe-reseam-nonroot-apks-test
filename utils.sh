@@ -73,36 +73,36 @@ java() {
 }
 
 get_prebuilts() {
-	local cli_src=$1 cli_ver=$2 patches_src=$3 patches_ver=$4 patches_ext=\${5:?patch bundle extension is required}
-	pr "Getting prebuilts (\${patches_src%/*})" >&2
-	local cl_dir=\${patches_src%/*}
-	cl_dir=\${TEMP_DIR}/\${cl_dir,,}-rv
+	local cli_src=$1 cli_ver=$2 patches_src=$3 patches_ver=$4 patches_ext=${5:?patch bundle extension is required}
+	pr "Getting prebuilts (${patches_src%/*})" >&2
+	local cl_dir=${patches_src%/*}
+	cl_dir=${TEMP_DIR}/${cl_dir,,}-rv
 	mkdir -p "$cl_dir"
 
 	for src_ver in "Patches $patches_src $patches_ver" "CLI $cli_src $cli_ver"; do
 		set -- $src_ver
-		local kind=$1 src=$2 ver=\${3-}
-		local dir=\${src%/*}
-		dir=\${TEMP_DIR}/\${dir,,}-rv
+		local kind=$1 src=$2 ver=${3-}
+		local dir=${src%/*}
+		dir=${TEMP_DIR}/${dir,,}-rv
 		mkdir -p "$dir"
 
-		local release_url="https://api.github.com/repos/\${src}/releases"
-		local response release_tag asset_matches asset name url file
+		local release_url="https://api.github.com/repos/${src}/releases"
+		local response release_tag asset_matches asset name url file staged_file
 		if [ "$ver" = "dev" ]; then
 			response=$(gh_req "$release_url" -) || return 1
 			ver=$(jq -er '[.[].tag_name | strings] | join("\n")' <<<"$response" | get_highest_ver) || return 1
-			response=$(gh_req "$release_url/tags/\${ver#v}" -) || return 1
+			response=$(gh_req "$release_url/tags/${ver#v}" -) || return 1
 		elif [ "$ver" = "latest" ]; then
 			response=$(gh_req "$release_url/latest" -) || return 1
 		else
-			response=$(gh_req "$release_url/tags/\${ver#v}" -) || return 1
+			response=$(gh_req "$release_url/tags/${ver#v}" -) || return 1
 		fi
 		release_tag=$(jq -er '.tag_name | strings' <<<"$response") || return 1
 
 		if [ "$kind" = "Patches" ]; then
-			asset_matches=$(jq -ce --arg ext ".\${patches_ext}" '[.assets[]? | select(.name | endswith($ext))]' <<<"$response") || return 1
+			asset_matches=$(jq -ce --arg ext ".${patches_ext}" '[.assets[]? | select(.name | endswith($ext))]' <<<"$response") || return 1
 			if [ "$(jq 'length' <<<"$asset_matches")" -ne 1 ]; then
-				epr "The selected release for '$src@$release_tag' must contain exactly one .\${patches_ext} patch bundle."
+				epr "The selected release for '$src@$release_tag' must contain exactly one .${patches_ext} patch bundle."
 				return 1
 			fi
 		elif [ "$kind" = "CLI" ]; then
@@ -128,34 +128,42 @@ get_prebuilts() {
 		asset=$(jq -c '.[0]' <<<"$asset_matches") || return 1
 		name=$(jq -er '.name | strings' <<<"$asset") || return 1
 		url=$(jq -er '.browser_download_url // .url | strings' <<<"$asset") || return 1
-		file="\${dir}/\${name}"
+		file="${dir}/${name}"
 		if [ ! -s "$file" ]; then
+			rm -f "$file"
 			gh_dl "$file" "$url" >&2 || return 1
 		fi
 
 		if [ "$kind" = "Patches" ]; then
-			echo "Patches: \${src}/\${name}  " >>"\${cl_dir}/changelog.md"
-			echo -e "[Changelog](https://github.com/\${src}/releases/tag/\${release_tag})\n" >>"\${cl_dir}/changelog.md"
+			echo "Patches: ${src}/${name}  " >>"${cl_dir}/changelog.md"
+			echo -e "[Changelog](https://github.com/${src}/releases/tag/${release_tag})\n" >>"${cl_dir}/changelog.md"
 			if [ "$REMOVE_RV_INTEGRATIONS_CHECKS" = "true" ]; then
 				local extensions_ext
-				extensions_ext=$(unzip -l "\${file}" "extensions/shared.*" | grep -o "shared\..*") || return 1
-				extensions_ext="\${extensions_ext#*.}"
+				extensions_ext=$(unzip -l "${file}" "extensions/shared.*" | grep -o "shared\..*") || return 1
+				extensions_ext="${extensions_ext#*.}"
+				staged_file="${file}.tmp.$$"
+				rm -f "$staged_file"
 				(
-					mkdir -p "\${file}-zip" || return 1
-					unzip -qo "\${file}" -d "\${file}-zip" || return 1
-					java -cp "\${BIN_DIR}/paccer.jar:\${BIN_DIR}/dexlib2.jar" com.jhc.Main "\${file}-zip/extensions/shared.\${extensions_ext}" "\${file}-zip/extensions/shared-patched.\${extensions_ext}" || return 1
-					mv -f "\${file}-zip/extensions/shared-patched.\${extensions_ext}" "\${file}-zip/extensions/shared.\${extensions_ext}" || return 1
-					rm "\${file}" || return 1
-					cd "\${file}-zip" || abort
-					zip -0rq "\${CWD}/\${file}" . || return 1
+					mkdir -p "${file}-zip" || return 1
+					unzip -qo "${file}" -d "${file}-zip" || return 1
+					java -cp "${BIN_DIR}/paccer.jar:${BIN_DIR}/dexlib2.jar" com.jhc.Main "${file}-zip/extensions/shared.${extensions_ext}" "${file}-zip/extensions/shared-patched.${extensions_ext}" || return 1
+					mv -f "${file}-zip/extensions/shared-patched.${extensions_ext}" "${file}-zip/extensions/shared.${extensions_ext}" || return 1
+					cd "${file}-zip" || abort
+					zip -0rq "${CWD}/${staged_file}" . || return 1
 				) >&2 || {
-					rm -rf "\${file}-zip"
+					rm -rf "${file}-zip"
+					rm -f "$staged_file"
 					return 1
 				}
-				rm -rf "\${file}-zip"
+				mv -f "$staged_file" "$file" || {
+					rm -rf "${file}-zip"
+					rm -f "$staged_file"
+					return 1
+				}
+				rm -rf "${file}-zip"
 			fi
 		else
-			echo "CLI: \${src}/\${name}  " >>"\${cl_dir}/changelog.md"
+			echo "CLI: ${src}/${name}  " >>"${cl_dir}/changelog.md"
 		fi
 		echo -n "$file "
 	done
