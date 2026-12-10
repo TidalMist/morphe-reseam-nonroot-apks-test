@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -173,7 +174,7 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
 
     def test_config_places_apkmirror_after_archive_in_every_profile(self) -> None:
         content = (ROOT / "config.toml").read_text(encoding="utf-8")
-        profiles = re.split(r"(?m)(?=^\\[[^\\]]+\\]\\s*$)", content)
+        profiles = re.split(r"(?m)(?=^\[[^\]]+\]\s*$)", content)
         for profile in profiles:
             if "archive-dlurl" not in profile or "apkmirror-dlurl" not in profile:
                 continue
