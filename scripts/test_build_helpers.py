@@ -187,6 +187,24 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_apkmirror_uses_cloudflarebypass_after_flaresolverr_fails(self) -> None:
+        result = self._utils_bash(
+            """req() { return 22; }
+            curl() {
+                case "$*" in
+                    *127.0.0.1:8191*) return 22;;
+                    *127.0.0.1:8000/html*) printf '<html>cfb solved</html>';;
+                    *127.0.0.1:8000/cookies*) printf '{"cookies":{"cf_clearance":"cfb-token"},"user_agent":"Mozilla/5.0 CFB"}';;
+                    *) return 1;;
+                esac
+            }
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html>cfb solved</html>' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'cf_clearance=cfb-token' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 CFB' ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_config_places_apkmirror_after_archive_in_every_profile(self) -> None:
         content = (ROOT / "config.toml").read_text(encoding="utf-8")
         profiles = re.split(r"(?m)(?=^\[[^\]]+\]\s*$)", content)
