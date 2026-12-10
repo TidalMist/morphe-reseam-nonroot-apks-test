@@ -91,7 +91,7 @@ list_args() {{ tr -d '\\t\\r' <<<"$1" | tr -s ' ' | sed 's/" "/"\\n"/g' | sed 's
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "reseam")
 
-    def test_patch_format_detects_reversed_and_morphe_formats(self) -> None:
+    def test_patch_format_detects_revanced_and_morphe_formats(self) -> None:
         rvp = self._bash(
             """gh_req() { echo '{"assets":[{"name":"patches.rvp"}]}'; }
             detect_patch_format '["owner/revanced"]' latest"""
