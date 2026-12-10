@@ -84,12 +84,23 @@ jobs:
           echo "Install [Microg](https://github.com/ReVanced/GmsCore/releases) for non-root YouTube" >> "$GITHUB_OUTPUT"
           echo "${DELIM}${DELIM}${DELIM}${DELIM}${DELIM}" >> "$GITHUB_OUTPUT"; fi
           
-          echo "RVX_TAG=v${RVX_PATCHES_TAG}-rvx-anddea" >> "$GITHUB_OUTPUT"
-          echo "RV_TAG=$(grep -Pom1 '(?<=d\/revanced-patches\/patches-).*(?=\.rvp)' build.md)-rv" >> "$GITHUB_OUTPUT"
-          echo "MORPHE_TAG=$(grep -Pom1 '(?<=p\/morphe-patches\/patches-).*(?=\.mpp)' build.md)-morphe" >> "$GITHUB_OUTPUT"
-          echo "RVX_A6_7_TAG=$(grep -Pom1 '(?<=1\/revanced-patches-android6-7\/patches-).*(?=\.rvp)' build.md)-rvx-a6-7" >> "$GITHUB_OUTPUT"
-          
-          echo "BUILD_LOG<<${DELIM}" >> "$GITHUB_OUTPUT"
+          # Profiles may be disabled independently. Missing patch sources must not
+          # make output collection fail when another engine built successfully.
+          RVX_TAG=""
+          if [[ -n "${RVX_PATCHES_TAG:-}" ]]; then
+            RVX_TAG="v${RVX_PATCHES_TAG}-rvx-anddea"
+          fi
+          RV_TAG="$(grep -Pom1 '(?<=d\/revanced-patches\/patches-).*(?=\.rvp)' build.md || true)"
+          if [[ -n "$RV_TAG" ]]; then RV_TAG="${RV_TAG}-rv"; fi
+          MORPHE_TAG="$(grep -Pom1 '(?<=p\/morphe-patches\/patches-).*(?=\.mpp)' build.md || true)"
+          if [[ -n "$MORPHE_TAG" ]]; then MORPHE_TAG="${MORPHE_TAG}-morphe"; fi
+          RVX_A6_7_TAG="$(grep -Pom1 '(?<=1\/revanced-patches-android6-7\/patches-).*(?=\.rvp)' build.md || true)"
+          if [[ -n "$RVX_A6_7_TAG" ]]; then RVX_A6_7_TAG="${RVX_A6_7_TAG}-rvx-a6-7"; fi
+          echo "RVX_TAG=$RVX_TAG" >> "$GITHUB_OUTPUT"
+          echo "RV_TAG=$RV_TAG" >> "$GITHUB_OUTPUT"
+          echo "MORPHE_TAG=$MORPHE_TAG" >> "$GITHUB_OUTPUT"
+          echo "RVX_A6_7_TAG=$RVX_A6_7_TAG" >> "$GITHUB_OUTPUT"
+                    echo "BUILD_LOG<<${DELIM}" >> "$GITHUB_OUTPUT"
           cat build.md >> "$GITHUB_OUTPUT"
           echo "${DELIM}" >> "$GITHUB_OUTPUT"
           cp -f build.md build.tmp
