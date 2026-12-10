@@ -180,18 +180,6 @@ get_prebuilts() {
 }
 
 
-reseam_supported_version() {
-	local index_file=$1 tag=$2 pkg_name=$3
-	jq -r --arg tag "${tag#v}" --arg pkg "$pkg_name" '
-		.releases[]?
-		| select((.version | tostring | ltrimstr("v")) == $tag)
-		| .patches[]?
-		| .compatibility.packages[]?
-		| select(.package == $pkg)
-		| .versions[]?
-		| select(test("^[0-9]+(\\.[0-9]+){2,3}$"))
-	' "$index_file" | sort -V | tail -1
-}
 
 set_prebuilts() {
 	APKSIGNER="${BIN_DIR}/apksigner.jar"
