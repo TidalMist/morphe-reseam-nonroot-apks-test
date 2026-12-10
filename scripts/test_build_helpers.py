@@ -172,6 +172,28 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_apkmirror_request_uses_flaresolverr_after_direct_403(self) -> None:
+        fake_bin = self.root / "fake-bin"
+        fake_bin.mkdir()
+        fake_curl = fake_bin / "curl"
+        fake_curl.write_text(
+            "#!/usr/bin/env bash\\n"
+            "printf '%s\\\\n' '{\\"status\\":\\"ok\\",\\"solution\\":{\\"response\\":\\"<html>solved</html>\\","
+            "\\"cookies\\":[{\\"name\\":\\"cf_clearance\\",\\"value\\":\\"token\\"}],"
+            "\\"userAgent\\":\\"Mozilla/5.0 test\\"}}'\\n",
+            encoding="utf-8",
+        )
+        fake_curl.chmod(0o755)
+        result = self._utils_bash(
+            """PATH="$1:$PATH"
+            req() { return 22; }
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html>solved</html>' ]]
+            [[ "$APKMIRROR_COOKIE_HEADER" == 'cf_clearance=token' ]]
+            [[ "$APKMIRROR_USER_AGENT" == 'Mozilla/5.0 test' ]]""".replace('$1', str(fake_bin))
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_config_places_apkmirror_after_archive_in_every_profile(self) -> None:
         content = (ROOT / "config.toml").read_text(encoding="utf-8")
         profiles = re.split(r"(?m)(?=^\[[^\]]+\]\s*$)", content)
