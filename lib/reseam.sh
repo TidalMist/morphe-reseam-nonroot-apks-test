@@ -136,7 +136,8 @@ reseam_catalog() {
 	if ! jq -s '
 		def same_patch($left; $right):
 			($left.id != null and $right.id != null and $left.id == $right.id)
-			or ($left.name != null and $right.name != null and $left.name == $right.name);
+			or (($left.id == null or $right.id == null)
+				and $left.name != null and $right.name != null and $left.name == $right.name);
 		reduce (.[].patches[]) as $patch
 			({patches: []};
 				if any(.patches[]; same_patch(.; $patch)) then
