@@ -173,10 +173,12 @@ reseam_selection_args() {
 		patch_flag=--enable
 		[ "$kind" = excluded ] && { source=$excluded; patch_flag=--disable; }
 		while IFS= read -r patch_name; do
-			patch_name=${patch_name#\\'}
-			patch_name=${patch_name%\\'}
-			patch_name=${patch_name#\\"}
-			patch_name=${patch_name%\\"}
+			single_quote="'"
+			double_quote='"'
+			patch_name=${patch_name#"$single_quote"}
+			patch_name=${patch_name%"$single_quote"}
+			patch_name=${patch_name#"$double_quote"}
+			patch_name=${patch_name%"$double_quote"}
 			[ -n "$patch_name" ] || continue
 			if ! reseam_known_patch "$catalog" "$patch_name"; then
 				epr "Reseam bundle does not contain configured patch '$patch_name'."
