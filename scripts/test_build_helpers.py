@@ -177,7 +177,7 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
             """req() { return 22; }
             curl() {
                 cat <<'JSON'
-{"status":"ok","solution":{"response":"<html>solved</html>","cookies":[{"name":"cf_clearance","value":"token"}],"userAgent":"Mozilla/5.0 test"}}
+{"status":"ok","solution":{"response":"<html>solved</html>","cookies":[{"domain":".apkmirror.com","name":"cf_clearance","value":"token"}],"userAgent":"Mozilla/5.0 test"}}
 JSON
             }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
