@@ -38,6 +38,12 @@ jobs:
           fetch-depth: 0
           submodules: true
 
+      - name: Validate shell syntax
+        run: |
+          for script in utils.sh build.sh lib/*.sh; do
+            bash -n "$script"
+          done
+
       - name: Update config
         if: ${{ inputs.from_ci }}
         run: |
