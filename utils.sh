@@ -627,7 +627,7 @@ get_uptodown_pkg_name() { $HTMLQ --text "tr.full:nth-child(1) > td:nth-child(3)"
 
 # -------------------- archive --------------------
 _archive_listing_paths() {
-	sed -n 's;^<a href="\\(.*\\)"[^"]*;\\1;p' <<<"$1"
+	sed -n 's;^<a href="\(.*\)"[^"]*;\1;p' <<<"$1"
 }
 dl_archive() {
 	local urls=$1 version=$2 output=$3 arch=$4
@@ -673,7 +673,7 @@ get_archive_vers() {
 		[ -n "$url" ] || continue
 		response=$(req "$url" -) || continue
 		_archive_listing_paths "$response"
-	done <<<"$__ARCHIVE_URLS__" | sed 's/^[^-]*-//;s/-\\(all\\|arm64-v8a\\|arm-v7a\\)\\.\\(apk\\|apkm\\)//g' | sort -u
+	done <<<"$__ARCHIVE_URLS__" | sed 's/^[^-]*-//;s/-\(all\|arm64-v8a\|arm-v7a\)\.\(apk\|apkm\)//g' | sort -u
 }
 get_archive_pkg_name() { echo "$__ARCHIVE_PKG_NAME__"; }
 
