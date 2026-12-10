@@ -150,11 +150,11 @@ list_args() {{ tr -d '\\t\\r' <<<"$1" | tr -s ' ' | sed 's/" "/"\\n"/g' | sed 's
     def test_multiple_bundle_catalog_rejects_conflicting_duplicate(self) -> None:
         cli = self.root / "fake-reseam"
         cli.write_text(
-            "#!/usr/bin/env bash\\nset -euo pipefail\\n"
-            "if [[ \"$1\" == bundle && \"$2\" == list ]]; then\\n"
-            "  case \"$3\" in first.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"darkColor\"}]}]}';;\\n"
-            "    second.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"lightColor\"}]}]}';;\\n"
-            "  esac\\nelse exit 2; fi\\n",
+            "#!/usr/bin/env bash\nset -euo pipefail\n"
+            "if [[ \"$1\" == bundle && \"$2\" == list ]]; then\n"
+            "  case \"$3\" in first.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"darkColor\"}]}]}';;\n"
+            "    second.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"lightColor\"}]}]}';;\n"
+            "  esac\nelse exit 2; fi\n",
             encoding="utf-8",
         )
         cli.chmod(0o755)
