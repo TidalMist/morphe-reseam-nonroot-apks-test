@@ -73,111 +73,89 @@ java() {
 }
 
 get_prebuilts() {
-	local cli_src=$1 cli_ver=$2 patches_src=$3 patches_ver=$4 patches_ext=${5:?patch bundle extension is required}
-	pr "Getting prebuilts (${patches_src%/*})" >&2
-	local cl_dir=${patches_src%/*}
-	cl_dir=${TEMP_DIR}/${cl_dir,,}-rv
-	[ -d "$cl_dir" ] || mkdir "$cl_dir"
+	local cli_src=$1 cli_ver=$2 patches_src=$3 patches_ver=$4 patches_ext=\${5:?patch bundle extension is required}
+	pr "Getting prebuilts (\${patches_src%/*})" >&2
+	local cl_dir=\${patches_src%/*}
+	cl_dir=\${TEMP_DIR}/\${cl_dir,,}-rv
+	mkdir -p "$cl_dir"
 
 	for src_ver in "Patches $patches_src $patches_ver" "CLI $cli_src $cli_ver"; do
 		set -- $src_ver
-		local tag=$1 src=$2 ver=${3-}
+		local kind=$1 src=$2 ver=\${3-}
+		local dir=\${src%/*}
+		dir=\${TEMP_DIR}/\${dir,,}-rv
+		mkdir -p "$dir"
 
-		local dir=${src%/*}
-		dir=${TEMP_DIR}/${dir,,}-rv
-		[ -d "$dir" ] || mkdir "$dir"
-
-		local rv_rel="https://api.github.com/repos/${src}/releases" name_ver
+		local release_url="https://api.github.com/repos/\${src}/releases"
+		local response release_tag asset_matches asset name url file
 		if [ "$ver" = "dev" ]; then
-			local resp
-			resp=$(gh_req "$rv_rel" -) || return 1
-			ver=$(jq -e -r '.[] | .tag_name' <<<"$resp" | get_highest_ver) || return 1
-		fi
-		if [ "$ver" = "latest" ]; then
-			rv_rel+="/latest"
-			name_ver="*"
+			response=$(gh_req "$release_url" -) || return 1
+			ver=$(jq -er '[.[].tag_name | strings] | join("\n")' <<<"$response" | get_highest_ver) || return 1
+			response=$(gh_req "$release_url/tags/\${ver#v}" -) || return 1
+		elif [ "$ver" = "latest" ]; then
+			response=$(gh_req "$release_url/latest" -) || return 1
 		else
-			rv_rel+="/tags/${ver}"
-			name_ver="$ver"
+			response=$(gh_req "$release_url/tags/\${ver#v}" -) || return 1
 		fi
+		release_tag=$(jq -er '.tag_name | strings' <<<"$response") || return 1
 
-		local file
-		if [ "$tag" = "CLI" ]; then
-			file=$(find "$dir" -maxdepth 1 -name "*cli-${name_ver#v}*.jar" -o -name "*desktop-${name_ver#v}*.jar" -type f 2>/dev/null)
-			local grab_cl="false"
-		elif [ "$tag" = "Patches" ]; then
-			file=$(find "$dir" -maxdepth 1 -name "*patches-${name_ver#v}.$patches_ext" -type f 2>/dev/null)
-			local grab_cl="true"
-		else abort unreachable; fi
-
-		local url tag_name matches
-		if [ "$ver" = "latest" ]; then
-			file=$(grep -v '/[^/]*dev[^/]*$' <<<"$file" | head -1)
-		else
-			file=$(grep "/[^/]*${ver#v}[^/]*\$" <<<"$file" | head -1)
-		fi
-		if [ -z "$file" ]; then
-			local resp asset name
-			resp=$(gh_req "$rv_rel" -) || return 1
-			tag_name=$(jq -r '.tag_name' <<<"$resp") || return 1
-			if [ "$tag" = "Patches" ]; then
-				matches=$(jq -e --arg ext ".$patches_ext" '[.assets[]? | select(.name | endswith($ext))]' <<<"$resp") || return 1
-			else
-				matches=$(jq -e '.assets | map(select(.name | (endswith("asc") or endswith("json")) | not))' <<<"$resp") || return 1
+		if [ "$kind" = "Patches" ]; then
+			asset_matches=$(jq -ce --arg ext ".\${patches_ext}" '[.assets[]? | select(.name | endswith($ext))]' <<<"$response") || return 1
+			if [ "$(jq 'length' <<<"$asset_matches")" -ne 1 ]; then
+				epr "The selected release for '$src@$release_tag' must contain exactly one .\${patches_ext} patch bundle."
+				return 1
 			fi
-			if [ "$(jq 'length' <<<"$matches")" -gt 1 ]; then
-				local matches_new
-				matches_new=$(jq -e -r 'map(select(.name | contains("-dev") | not))' <<<"$matches")
-				if [ "$(jq 'length' <<<"$matches_new")" -eq 1 ]; then
-					matches=$matches_new
-				fi
-			fi
-			if [ "$(jq 'length' <<<"$matches")" -eq 0 ]; then
-				if [ "$tag" = "Patches" ]; then
-					epr "No .$patches_ext patch bundle was found in the selected release."
+		elif [ "$kind" = "CLI" ]; then
+			asset_matches=$(jq -ce '[.assets[]? | select(.name | endswith(".jar"))]' <<<"$response") || return 1
+			if [ "$(jq 'length' <<<"$asset_matches")" -gt 1 ]; then
+				local all_jars
+				all_jars=$(jq -c '[.[] | select(.name | endswith("-all.jar"))]' <<<"$asset_matches") || return 1
+				if [ "$(jq 'length' <<<"$all_jars")" -eq 1 ]; then
+					asset_matches=$all_jars
 				else
-					epr "No CLI asset was found in the selected release."
+					epr "The selected CLI release for '$src@$release_tag' has multiple JAR assets and no unique -all.jar; refusing to choose arbitrarily."
+					return 1
 				fi
-				return 1
-			elif [ "$(jq 'length' <<<"$matches")" -ne 1 ] && [ "$tag" = "Patches" ]; then
-				epr "More than one .$patches_ext patch bundle was found; refusing to choose an arbitrary asset."
-				return 1
-			elif [ "$(jq 'length' <<<"$matches")" -ne 1 ]; then
-				wpr "More than 1 CLI asset was found for this release. Falling back to the first one found..."
 			fi
-			asset=$(jq -r ".[0]" <<<"$matches")
-			url=$(jq -r .url <<<"$asset")
-			name=$(jq -r .name <<<"$asset")
-			if [ "$tag" = "Patches" ]; then
-				name="patches-${tag_name#v}.$patches_ext"
+			if [ "$(jq 'length' <<<"$asset_matches")" -eq 0 ]; then
+				epr "No CLI JAR asset was found in the selected release for '$src@$release_tag'."
+				return 1
 			fi
-
-			file="${dir}/${name}"
-			gh_dl "$file" "$url" >&2 || return 1
-			echo "$tag: ${src}/${name}  " >>"${cl_dir}/changelog.md"
 		else
-			local grab_cl="false"
-			name=$(basename "$file")
-			tag_name=$(cut -d'-' -f2- <<<"$name")
-			tag_name=v${tag_name%.*}
+			abort unreachable
 		fi
 
-		if [ "$tag" = "Patches" ]; then
-			if [ "$grab_cl" = "true" ]; then echo -e "[Changelog](https://github.com/${src}/releases/tag/${tag_name})\n" >>"${cl_dir}/changelog.md"; fi
+		asset=$(jq -c '.[0]' <<<"$asset_matches") || return 1
+		name=$(jq -er '.name | strings' <<<"$asset") || return 1
+		url=$(jq -er '.browser_download_url // .url | strings' <<<"$asset") || return 1
+		file="\${dir}/\${name}"
+		if [ ! -s "$file" ]; then
+			gh_dl "$file" "$url" >&2 || return 1
+		fi
+
+		if [ "$kind" = "Patches" ]; then
+			echo "Patches: \${src}/\${name}  " >>"\${cl_dir}/changelog.md"
+			echo -e "[Changelog](https://github.com/\${src}/releases/tag/\${release_tag})\n" >>"\${cl_dir}/changelog.md"
 			if [ "$REMOVE_RV_INTEGRATIONS_CHECKS" = "true" ]; then
 				local extensions_ext
-				extensions_ext=$(unzip -l "${file}" "extensions/shared.*" | grep -o "shared\..*") extensions_ext="${extensions_ext#*.}"
+				extensions_ext=$(unzip -l "\${file}" "extensions/shared.*" | grep -o "shared\..*") || return 1
+				extensions_ext="\${extensions_ext#*.}"
 				(
-					mkdir -p "${file}-zip" || return 1
-					unzip -qo "${file}" -d "${file}-zip" || return 1
-					java -cp "${BIN_DIR}/paccer.jar:${BIN_DIR}/dexlib2.jar" com.jhc.Main "${file}-zip/extensions/shared.${extensions_ext}" "${file}-zip/extensions/shared-patched.${extensions_ext}" || return 1
-					mv -f "${file}-zip/extensions/shared-patched.${extensions_ext}" "${file}-zip/extensions/shared.${extensions_ext}" || return 1
-					rm "${file}" || return 1
-					cd "${file}-zip" || abort
-					zip -0rq "${CWD}/${file}" . || return 1
-				) >&2
-				rm -r "${file}-zip" || :
+					mkdir -p "\${file}-zip" || return 1
+					unzip -qo "\${file}" -d "\${file}-zip" || return 1
+					java -cp "\${BIN_DIR}/paccer.jar:\${BIN_DIR}/dexlib2.jar" com.jhc.Main "\${file}-zip/extensions/shared.\${extensions_ext}" "\${file}-zip/extensions/shared-patched.\${extensions_ext}" || return 1
+					mv -f "\${file}-zip/extensions/shared-patched.\${extensions_ext}" "\${file}-zip/extensions/shared.\${extensions_ext}" || return 1
+					rm "\${file}" || return 1
+					cd "\${file}-zip" || abort
+					zip -0rq "\${CWD}/\${file}" . || return 1
+				) >&2 || {
+					rm -rf "\${file}-zip"
+					return 1
+				}
+				rm -rf "\${file}-zip"
 			fi
+		else
+			echo "CLI: \${src}/\${name}  " >>"\${cl_dir}/changelog.md"
 		fi
 		echo -n "$file "
 	done
