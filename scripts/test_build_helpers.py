@@ -192,8 +192,8 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
             req() { return 22; }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
             [[ "$html" == '<html>solved</html>' ]]
-            [[ "$APKMIRROR_COOKIE_HEADER" == 'cf_clearance=token' ]]
-            [[ "$APKMIRROR_USER_AGENT" == 'Mozilla/5.0 test' ]]"""
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'cf_clearance=token' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 test' ]]"""
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
