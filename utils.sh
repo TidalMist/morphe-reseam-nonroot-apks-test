@@ -384,6 +384,34 @@ _apkmirror_flaresolverr_get() {
 	APKMIRROR_RESPONSE=$html
 }
 
+# CloudflareBypassForScraping is the second browser-based fallback.
+# Its current /html response exposes only a cookie count in headers, so obtain
+# the actual cookie values and matching user-agent from its /cookies endpoint.
+_apkmirror_cloudflarebypass_get() {
+	local url=$1 endpoint cookies_endpoint html cookie_response cookies user_agent
+	local session_dir=${TEMP_DIR:-/tmp}
+	endpoint=${APKMIRROR_CFB_URL:-http://127.0.0.1:8000/html}
+	cookies_endpoint=${APKMIRROR_CFB_COOKIES_URL:-"${endpoint%/html}/cookies"}
+	command -v jq >/dev/null 2>&1 || {
+		epr "jq is required for the APKMirror CloudflareBypass fallback."
+		return 1
+	}
+	html=$(curl --connect-timeout 5 --max-time 180 -fsSG \
+		--data-urlencode "url=$url" "$endpoint" 2>/dev/null) || {
+		epr "CloudflareBypassForScraping could not fetch: $url"
+		return 1
+	}
+	[ -n "$html" ] || return 1
+	cookie_response=$(curl --connect-timeout 5 --max-time 180 -fsSG \
+		--data-urlencode "url=$url" "$cookies_endpoint" 2>/dev/null) || cookie_response=""
+	cookies=$(jq -r '(.cookies // {}) | to_entries | map("\(.key)=\(.value)") | join("; ")' <<<"$cookie_response" 2>/dev/null)
+	user_agent=$(jq -r '.user_agent // empty' <<<"$cookie_response" 2>/dev/null)
+	mkdir -p "$session_dir"
+	printf '%s' "$cookies" > "$session_dir/apkmirror-cookies.txt"
+	printf '%s' "$user_agent" > "$session_dir/apkmirror-user-agent.txt"
+	APKMIRROR_RESPONSE=$html
+}
+
 apkmirror_req() {
 	local url=$1 output=$2 response tmp cookie_header="" user_agent=""
 	local session_dir=${TEMP_DIR:-/tmp}
@@ -400,8 +428,13 @@ apkmirror_req() {
 	fi
 	if [ -z "$response" ]; then
 		epr "Direct APKMirror request failed; trying FlareSolverr: $url"
-		_apkmirror_flaresolverr_get "$url" || return 1
-		response=$APKMIRROR_RESPONSE
+		if _apkmirror_flaresolverr_get "$url"; then
+			response=$APKMIRROR_RESPONSE
+		else
+			epr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
+			_apkmirror_cloudflarebypass_get "$url" || return 1
+			response=$APKMIRROR_RESPONSE
+		fi
 	fi
 	if [ "$output" = "-" ]; then
 		printf '%s\n' "$response"
