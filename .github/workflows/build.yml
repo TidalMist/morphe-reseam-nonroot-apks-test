@@ -60,12 +60,30 @@ jobs:
           docker logs flaresolverr
           exit 1
 
+      - name: Start CloudflareBypassForScraping
+        continue-on-error: true
+        run: |
+          if ! docker run -d --name cloudflarebypass -p 127.0.0.1:8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest; then
+            echo "::warning::Could not start CloudflareBypassForScraping; APKMirror will still try direct requests and FlareSolverr."
+            exit 0
+          fi
+          for attempt in {1..45}; do
+            if curl -sS --max-time 5 -o /dev/null http://127.0.0.1:8000/; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs cloudflarebypass
+          echo "::warning::CloudflareBypassForScraping did not become ready; APKMirror will continue without this fallback."
+
       - name: Build modules/APKs
         run: if [ -f "config.json" ]; then bash ./build.sh config.json; else bash ./build.sh config.toml; fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: $GITHUB_REPOSITORY
           APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
+          APKMIRROR_CFB_URL: http://127.0.0.1:8000/html
+          APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
 
       - name: Upload test APK artifacts
         uses: actions/upload-artifact@v4
