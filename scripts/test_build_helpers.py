@@ -71,6 +71,7 @@ class BuildHelperTests(unittest.TestCase):
     def _bash(self, body: str) -> subprocess.CompletedProcess[str]:
         command = f'''
 source "{ROOT / "lib/apk.sh"}"
+source "{ROOT / "lib/patch-format.sh"}"
 source "{ROOT / "lib/reseam.sh"}"
 CWD="{self.root}"
 TEMP_DIR="{self.temp_dir}"
@@ -81,6 +82,48 @@ list_args() {{ tr -d '\\t\\r' <<<"$1" | tr -s ' ' | sed 's/" "/"\\n"/g' | sed 's
 {body}
 '''
         return subprocess.run([BASH, "-lc", command], env=self.env, text=True, capture_output=True)
+
+    def test_patch_format_detects_reseam_assets(self) -> None:
+        result = self._bash(
+            """gh_req() { echo '{"assets":[{"name":"patches-1.reseam"},{"name":"patches-2.reseam"},{"name":"patches.json"}]}'; }
+            detect_patch_format '["owner/reseam"]' latest"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "reseam")
+
+    def test_patch_format_detects_reversed_and_morphe_formats(self) -> None:
+        rvp = self._bash(
+            """gh_req() { echo '{"assets":[{"name":"patches.rvp"}]}'; }
+            detect_patch_format '["owner/revanced"]' latest"""
+        )
+        mpp = self._bash(
+            """gh_req() { echo '{"assets":[{"name":"patches.mpp"}]}'; }
+            detect_patch_format '["owner/morphe"]' latest"""
+        )
+        self.assertEqual(rvp.returncode, 0, rvp.stderr)
+        self.assertEqual(rvp.stdout.strip(), "rvp")
+        self.assertEqual(mpp.returncode, 0, mpp.stderr)
+        self.assertEqual(mpp.stdout.strip(), "mpp")
+
+    def test_patch_format_rejects_mixed_and_unknown_assets(self) -> None:
+        mixed = self._bash(
+            """gh_req() { case "$1" in *first*) echo '{"assets":[{"name":"patches.rvp"}]}';;
+            *) echo '{"assets":[{"name":"patches.reseam"}]}';; esac; }
+            detect_patch_format '["owner/first","owner/second"]' latest"""
+        )
+        unknown = self._bash(
+            """gh_req() { echo '{"assets":[{"name":"patches.jar"}]}'; }
+            detect_patch_format '["owner/unknown"]' latest"""
+        )
+        self.assertNotEqual(mixed.returncode, 0)
+        self.assertNotEqual(unknown.returncode, 0)
+
+    def test_patch_format_rejects_ambiguous_morphe_assets(self) -> None:
+        result = self._bash(
+            """gh_req() { echo '{"assets":[{"name":"patches-a.mpp"},{"name":"patches-b.mpp"}]}'; }
+            detect_patch_format '["owner/morphe"]' latest"""
+        )
+        self.assertNotEqual(result.returncode, 0)
 
     def test_multiple_bundle_catalog_is_combined_and_deduplicated(self) -> None:
         cli = self.root / "fake-reseam"
