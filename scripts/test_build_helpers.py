@@ -113,6 +113,9 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
             [[ "$output" == *"patches-2.5.0.mpp"* && "$output" == *"morphe-desktop-2.6.3-all.jar"* ]]
             [[ -s "$TEMP_DIR/morpheapp-rv/patches-2.5.0.mpp" ]]
             [[ -s "$TEMP_DIR/morpheapp-rv/morphe-desktop-2.6.3-all.jar" ]]
+            get_prebuilts MorpheApp/morphe-cli latest MorpheApp/morphe-patches latest mpp >/dev/null 2>/dev/null
+            [[ "$(grep -c '^Patches:' "$TEMP_DIR/morpheapp-rv/changelog.md")" -eq 1 ]]
+            [[ "$(grep -c '^CLI:' "$TEMP_DIR/morpheapp-rv/changelog.md")" -eq 1 ]]
             [[ -f "$TEMP_DIR/morpheapp-rv/patches-1.0.0.mpp" ]]
             [[ -f "$TEMP_DIR/morpheapp-rv/morphe-desktop-1.0.0-all.jar" ]]"""
         )
