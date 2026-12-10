@@ -344,7 +344,18 @@ _req() {
 		mv -f "$dlp" "$op"
 	fi
 }
-req() { _req "$1" "$2" -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:108.0) Gecko/20100101 Firefox/108.0"; }
+req() {
+	_req "$1" "$2" \
+		-H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
+		-H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
+		-H "Accept-Language: en-US,en;q=0.9"
+}
+_is_zip_archive() {
+	local file=$1 magic
+	[ -s "$file" ] || return 1
+	magic=$(head -c 4 "$file" 2>/dev/null | od -An -tx1 | tr -d ' \\n')
+	[ "$magic" = "504b0304" ] || [ "$magic" = "504b0506" ]
+}
 gh_req() { _req "$1" "$2" -H "$GH_HEADER"; }
 gh_dl() {
 	if [ ! -f "$1" ]; then
@@ -509,10 +520,8 @@ apkmirror_search() {
 dl_apkmirror() {
 	local url=$1 version=${2// /-} output=$3 arch=$4 dpi=$5 is_bundle=false
 
-	if [ -f "${output}.apkm" ]; then
-		merge_splits "${output}.apkm" "${output}"
-		return 0
-	fi
+	rm -f "$output" "${output}.apkm"
+	if [ "$arch" = "arm-v7a" ]; then arch="armeabi-v7a"; fi
 
 	if [ "$arch" = "arm-v7a" ]; then arch="armeabi-v7a"; fi
 	local resp node app_table apkmname dlurl=""
@@ -538,10 +547,21 @@ dl_apkmirror() {
 
 	if [ "$is_bundle" = true ]; then
 		req "$url" "${output}.apkm" || return 1
-		merge_splits "${output}.apkm" "${output}"
+		if ! _is_zip_archive "${output}.apkm"; then
+			epr "APKMirror returned invalid bundle content instead of an APKM archive."
+			rm -f "${output}.apkm"
+			return 1
+		fi
+		merge_splits "${output}.apkm" "${output}" || return 1
 	else
 		req "$url" "${output}" || return 1
+		if ! _is_zip_archive "$output"; then
+			epr "APKMirror returned invalid content instead of an APK archive."
+			rm -f "$output"
+			return 1
+		fi
 	fi
+	_is_zip_archive "$output"
 }
 get_apkmirror_vers() {
 	local vers apkm_resp
