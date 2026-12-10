@@ -952,7 +952,7 @@ build_rv() {
 
 	if [ -z "$pkg_name" ]; then
 		epr "empty pkg name, not building ${table}."
-		return 0
+		return 1
 	fi
 	pr "Package name of '${table}' is '$pkg_name'"
 	local list_patches
@@ -984,7 +984,7 @@ build_rv() {
 	fi
 	if [ -z "$version" ]; then
 		epr "empty version, not building ${table}."
-		return 0
+		return 1
 	fi
 
 	if [ "$mode_arg" = module ]; then
@@ -1017,18 +1017,18 @@ build_rv() {
 		done
 		if [ ! -f "$stock_apk" ]; then
 			epr "Stock apk not found ($stock_apk)"
-			return 0
+			return 1
 		fi
 	fi
 
 	local sig_op
 	if [ -f "${stock_apk}.apkm" ]; then
 		rm -rf "${stock_apk}-zip" || :
-		unzip -j "${stock_apk}.apkm" -d "${stock_apk}-zip" >/dev/null
+		unzip -j "${stock_apk}.apkm" -d "${stock_apk}-zip" >/dev/null || return 1
 		local a="${stock_apk}-zip/base.apk"
 		if ! sig_op=$(check_sig "$a" "$pkg_name" 2>&1); then
 			epr "Not building $table, apk signature mismatch '$a': $sig_op"
-			return 0
+			return 1
 		fi
 		rm -rf "${stock_apk}-zip" || :
 	else
