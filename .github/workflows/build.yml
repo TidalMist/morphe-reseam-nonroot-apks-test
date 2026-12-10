@@ -46,9 +46,13 @@ jobs:
         run: |
           DELIM="$(openssl rand -hex 3)"
 
-          RVX_PATCHES_TAG=$(grep -Pom1 '(?<=Reseam patches: anddea/revanced-patches@v)[^[:space:]]+' build.md)
-          RVX_RESEAM_CLI=$(grep -Pom1 '(?<=CLI: Reseam )[^[:space:]]+' build.md)
+          RVX_PATCHES_TAG="$(grep -Pom1 '(?<=Reseam patches: anddea/revanced-patches@v)[^[:space:]]+' build.md || true)"
+          RVX_RESEAM_CLI="$(grep -Pom1 '(?<=CLI: Reseam )[^[:space:]]+' build.md || true)"
           if find build | grep -q .*rvx-anddea.apk; then
+          if [[ -z "$RVX_PATCHES_TAG" || -z "$RVX_RESEAM_CLI" ]]; then
+            echo "Missing Reseam release metadata for rvx-anddea outputs." >&2
+            exit 1
+          fi
           echo "RVX_LOG<<${DELIM}${DELIM}" >> "$GITHUB_OUTPUT"
           grep -Pom1 '(?<=a: ).*' build.md >> "$GITHUB_OUTPUT"
           echo "[Changelog](https://github.com/anddea/revanced-patches/releases/tag/v${RVX_PATCHES_TAG})" >> "$GITHUB_OUTPUT"
@@ -100,7 +104,7 @@ jobs:
           echo "RV_TAG=$RV_TAG" >> "$GITHUB_OUTPUT"
           echo "MORPHE_TAG=$MORPHE_TAG" >> "$GITHUB_OUTPUT"
           echo "RVX_A6_7_TAG=$RVX_A6_7_TAG" >> "$GITHUB_OUTPUT"
-                    echo "BUILD_LOG<<${DELIM}" >> "$GITHUB_OUTPUT"
+          echo "BUILD_LOG<<${DELIM}" >> "$GITHUB_OUTPUT"
           cat build.md >> "$GITHUB_OUTPUT"
           echo "${DELIM}" >> "$GITHUB_OUTPUT"
           cp -f build.md build.tmp
