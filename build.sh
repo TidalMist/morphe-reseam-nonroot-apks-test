@@ -120,7 +120,9 @@ for table_name in $(toml_get_table_names); do
 			cli_src=$(toml_get "$t" cli-source) || cli_src=$DEF_CLI_SRC
 		fi
 		cli_ver=$(toml_get "$t" cli-version) || cli_ver=$DEF_CLI_VER
-		if ! PREBUILTS="$(get_prebuilts "$cli_src" "$cli_ver" "$patches_src" "$patches_ver" "$patch_format")"; then
+		profile_remove_rv_integrations_checks=$(toml_get "$t" remove-rv-integrations-checks) || profile_remove_rv_integrations_checks=$REMOVE_RV_INTEGRATIONS_CHECKS
+		vtf "$profile_remove_rv_integrations_checks" "remove-rv-integrations-checks"
+		if ! PREBUILTS="$(REMOVE_RV_INTEGRATIONS_CHECKS="$profile_remove_rv_integrations_checks" get_prebuilts "$cli_src" "$cli_ver" "$patches_src" "$patches_ver" "$patch_format")"; then
 			abort "Could not get prebuilts for '$table_name'; refusing to publish an incomplete build."
 		fi
 		read -r patches_jar cli_jar <<<"$PREBUILTS"
