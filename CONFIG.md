@@ -15,7 +15,7 @@ There exists an example below with all defaults shown and all the keys explicitl
 ```toml
 parallel-jobs = 1                    # reserved; parallel patching is currently disabled and forced to one worker
 compression-level = 9                # module zip compression level
-remove-rv-integrations-checks = true # remove checks from the revanced integrations
+remove-rv-integrations-checks = true # remove checks from ReVanced/Morphe patch integrations; can be overridden per profile
 
 patches-source = "ReVanced/revanced-patches" # GitHub repository used to resolve patch release assets.
 # ReVanced CLI default: "ReVanced/revanced-cli". Per-profile cli-source overrides it.
@@ -66,7 +66,7 @@ The builder detects the patch engine from the file extension of the patch bundle
 - `.rvp` selects the ReVanced CLI workflow (default CLI source: `ReVanced/revanced-cli`).
 - `.mpp` selects the Morphe CLI workflow (default CLI source: `MorpheApp/morphe-cli`, which redirects to the current Morphe desktop repository).
 
-The bundle format is read from the actual assets in the selected release. Repository names do not determine the patch engine. Extra non-bundle assets such as `patches.json` are ignored; multiple assets of the same bundle format are accepted for Reseam, while mixed or ambiguous ReVanced/Morphe bundles are rejected. An explicit per-profile `cli-source` overrides the default CLI source.
+The bundle format is read from the actual assets in the selected release. Repository names do not determine the patch engine. Extra non-bundle assets such as `patches.json` are ignored; multiple assets of the same bundle format are accepted for Reseam, while mixed or ambiguous ReVanced/Morphe bundles are rejected. An explicit per-profile `cli-source` overrides the default CLI source. The `remove-rv-integrations-checks` setting can also be overridden per profile when the selected format uses the ReVanced/Morphe bundle path.
 
 The ReVanced and Morphe patching workflows remain separate from Reseam. ReVanced/Morphe share the existing CLI-based build and post-processing path; the selected bundle format determines the default CLI source. An explicit per-profile `cli-source` still takes precedence.
 
