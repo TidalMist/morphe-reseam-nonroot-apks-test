@@ -178,19 +178,22 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
         fake_curl = fake_bin / "curl"
         fake_curl.write_text(
             "#!/usr/bin/env bash\\n"
-            "printf '%s\\\\n' '{\\"status\\":\\"ok\\",\\"solution\\":{\\"response\\":\\"<html>solved</html>\\","
-            "\\"cookies\\":[{\\"name\\":\\"cf_clearance\\",\\"value\\":\\"token\\"}],"
-            "\\"userAgent\\":\\"Mozilla/5.0 test\\"}}'\\n",
+            "cat <<'JSON'\\n"
+            '{"status":"ok","solution":{"response":"<html>solved</html>",'
+            '"cookies":[{"name":"cf_clearance","value":"token"}],'
+            '"userAgent":"Mozilla/5.0 test"}}\\n'
+            "JSON\\n",
             encoding="utf-8",
         )
         fake_curl.chmod(0o755)
+        self.env["FAKE_BIN"] = str(fake_bin)
         result = self._utils_bash(
-            """PATH="$1:$PATH"
+            """PATH="$FAKE_BIN:$PATH"
             req() { return 22; }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
             [[ "$html" == '<html>solved</html>' ]]
             [[ "$APKMIRROR_COOKIE_HEADER" == 'cf_clearance=token' ]]
-            [[ "$APKMIRROR_USER_AGENT" == 'Mozilla/5.0 test' ]]""".replace('$1', str(fake_bin))
+            [[ "$APKMIRROR_USER_AGENT" == 'Mozilla/5.0 test' ]]"""
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
