@@ -173,23 +173,13 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_apkmirror_request_uses_flaresolverr_after_direct_403(self) -> None:
-        fake_bin = self.root / "fake-bin"
-        fake_bin.mkdir()
-        fake_curl = fake_bin / "curl"
-        fake_curl.write_text(
-            "#!/usr/bin/env bash\\n"
-            "cat <<'JSON'\\n"
-            '{"status":"ok","solution":{"response":"<html>solved</html>",'
-            '"cookies":[{"name":"cf_clearance","value":"token"}],'
-            '"userAgent":"Mozilla/5.0 test"}}\\n'
-            "JSON\\n",
-            encoding="utf-8",
-        )
-        fake_curl.chmod(0o755)
-        self.env["FAKE_BIN"] = str(fake_bin)
         result = self._utils_bash(
-            """PATH="$FAKE_BIN:$PATH"
-            req() { return 22; }
+            """req() { return 22; }
+            curl() {
+                cat <<'JSON'
+{"status":"ok","solution":{"response":"<html>solved</html>","cookies":[{"name":"cf_clearance","value":"token"}],"userAgent":"Mozilla/5.0 test"}}
+JSON
+            }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
             [[ "$html" == '<html>solved</html>' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'cf_clearance=token' ]]
