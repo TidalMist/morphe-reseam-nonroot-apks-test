@@ -75,16 +75,24 @@ for table_name in $(toml_get_table_names); do
 	fi
 
 	declare -A app_args=()
-	patcher=$(toml_get "$t" patcher) || patcher=revanced-morphe
-	# Accept the previous selector as a compatibility alias for existing configs.
-	[ "$patcher" = legacy ] && patcher=revanced-morphe
-	if ! isoneof "$patcher" revanced-morphe reseam; then abort "unknown patcher '$patcher' for '$table_name' (use 'revanced-morphe' or 'reseam')"; fi
+	patcher=$(toml_get "$t" patcher) || patcher=""
 	patches_src=$(toml_get "$t" patches-source) || patches_src=$DEF_PATCHES_SRC
 	patches_ver=$(toml_get "$t" patches-version) || patches_ver=$DEF_PATCHES_VER
+	reseam_bundles_json=$(jq -c --arg fallback "$patches_src" 'if has("reseam-bundles") then .["reseam-bundles"] else [$fallback] end' <<<"$t")
+	patch_format=$(detect_patch_format "$reseam_bundles_json" "$patches_ver") ||
+		abort "could not detect patch format for '$table_name'"
+	case "$patch_format" in
+		reseam) detected_patcher=reseam ;;
+		rvp|mpp) detected_patcher=revanced-morphe ;;
+		*) abort "unsupported patch format '$patch_format' for '$table_name'" ;;
+	esac
+	if [ -n "$patcher" ] && [ "$patcher" != "$detected_patcher" ]; then
+		abort "patcher='$patcher' conflicts with detected .$patch_format assets for '$table_name'"
+	fi
+	patcher=$detected_patcher
 	if [ "$patcher" = reseam ]; then
 		cli_src=$(toml_get "$t" reseam-cli-source) || cli_src=$DEF_RESEAM_CLI_SRC
 		cli_ver=$(toml_get "$t" reseam-cli-version) || cli_ver=$DEF_RESEAM_CLI_VER
-		reseam_bundles_json=$(jq -c --arg fallback "$patches_src" 'if has("reseam-bundles") then .["reseam-bundles"] else [$fallback] end' <<<"$t")
 		jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))' <<<"$reseam_bundles_json" >/dev/null ||
 			abort "reseam-bundles must be a non-empty array of owner/repository strings for '$table_name'"
 		reseam_index_url=$(toml_get "$t" reseam-index-url) || reseam_index_url=$(toml_get "$main_config_t" reseam-index-url) || reseam_index_url=""
@@ -107,10 +115,14 @@ for table_name in $(toml_get_table_names); do
 			abort "Reseam options file not found for '$table_name': ${app_args[reseam_options_file]}"
 		fi
 	else
-		cli_src=$(toml_get "$t" cli-source) || cli_src=$DEF_CLI_SRC
+		if [ "$patch_format" = mpp ]; then
+			cli_src=$(toml_get "$t" cli-source) || cli_src="MorpheApp/morphe-cli"
+		else
+			cli_src=$(toml_get "$t" cli-source) || cli_src=$DEF_CLI_SRC
+		fi
 		cli_ver=$(toml_get "$t" cli-version) || cli_ver=$DEF_CLI_VER
-		if ! PREBUILTS="$(get_prebuilts "$cli_src" "$cli_ver" "$patches_src" "$patches_ver")"; then
-			epr "Could not get prebuilts"
+		if ! PREBUILTS="$(get_prebuilts "$cli_src" "$cli_ver" "$patches_src" "$patches_ver" "$patch_format")"; then
+			epr "Could not get prebuilts for '$table_name'"
 			continue
 		fi
 		read -r patches_jar cli_jar <<<"$PREBUILTS"
