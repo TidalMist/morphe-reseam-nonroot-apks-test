@@ -91,3 +91,15 @@ ___
 Install [v0.14.40-beta](https://github.com/ImranR98/Obtainium/releases/tag/v0.14.40-beta) remove obtainium from obtainium because no updates for A6, then paste [app source url](https://github.com/TidalMist/revanced-arm7-arm8-nonroot) and in field **Filter apks by regular expression** write `bllack` or `darrk`
 
 </details>
+
+## Builder architecture
+
+This fork supports three patch bundle formats and selects the patching engine from the assets in the selected release, not from repository names:
+
+- `.rvp` — ReVanced-compatible CLI workflow.
+- `.mpp` — Morphe CLI workflow.
+- `.reseam` — Reseam CLI workflow with bundle trust verification.
+
+ReVanced/Morphe and Reseam remain separate patching implementations. They share APK post-processing where applicable. See [CONFIG.md](CONFIG.md) for profile settings, source selection, ABI handling, signing, and platform requirements.
+
+The Reseam CLI currently requires Linux x86_64. ReVanced and Morphe use their respective CLI releases. A successful helper-test run does not replace testing a real APK build with each patch source.
