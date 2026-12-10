@@ -185,68 +185,6 @@ get_prebuilts() {
 }
 
 
-get_reseam_prebuilts() {
-	local cli_src=$1 cli_ver=$2 patches_src=$3 patches_ver=$4
-	local cli_release_url="https://api.github.com/repos/${cli_src}/releases"
-	local patches_release_url="https://api.github.com/repos/${patches_src}/releases"
-	local cli_dir="${TEMP_DIR}/reseam-cli-${cli_src//\//-}"
-	local patches_dir="${TEMP_DIR}/reseam-patches-${patches_src//\//-}"
-	local cli_release patches_release cli_tag patches_tag cli_asset patches_asset index_asset index_file trust_key
-	if [ "$OS" != "GNU/Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
-		epr "Reseam builds currently require Linux x86_64. Run this profile through GitHub Actions on ubuntu-latest."
-		return 1
-	fi
-	mkdir -p "$cli_dir" "$patches_dir" || return 1
-
-	if [ "$cli_ver" = "dev" ]; then
-		cli_release=$(gh_req "$cli_release_url" - | jq -e '.[0]') || return 1
-	elif [ "$cli_ver" = "latest" ]; then
-		cli_release=$(gh_req "$cli_release_url/latest" -) || return 1
-	else
-		cli_release=$(gh_req "$cli_release_url/tags/${cli_ver#v}" -) || return 1
-	fi
-
-	if [ "$patches_ver" = "dev" ]; then
-		patches_release=$(gh_req "$patches_release_url" - | jq -e '.[0]') || return 1
-	elif [ "$patches_ver" = "latest" ]; then
-		patches_release=$(gh_req "$patches_release_url/latest" -) || return 1
-	else
-		patches_release=$(gh_req "$patches_release_url/tags/${patches_ver#v}" -) || return 1
-	fi
-
-	cli_tag=$(jq -er '.tag_name | strings' <<<"$cli_release") || return 1
-	patches_tag=$(jq -er '.tag_name | strings' <<<"$patches_release") || return 1
-	cli_asset=$(jq -er '[.assets[]? | select(.name == "reseam-linux-x64")] | if length == 1 then .[0].browser_download_url else error("Expected one reseam-linux-x64 asset") end' <<<"$cli_release") || return 1
-	patches_asset=$(jq -er '[.assets[]? | select(.name | endswith(".reseam"))] | if length == 1 then .[0].browser_download_url else error("Expected one .reseam bundle asset") end' <<<"$patches_release") || return 1
-	index_asset=$(jq -er '[.assets[]? | select(.name == "patches.json")] | if length == 1 then .[0].browser_download_url else error("Expected one patches.json asset for bundle trust and compatibility metadata") end' <<<"$patches_release") || return 1
-
-	local cli_file="${cli_dir}/reseam-${cli_tag#v}-linux-x64"
-	local patches_file="${patches_dir}/rvx-patches-${patches_tag#v}.reseam"
-	index_file="${patches_dir}/patches-${patches_tag#v}.json"
-	gh_dl "$cli_file" "$cli_asset" >&2 || return 1
-	chmod +x "$cli_file" || return 1
-	gh_dl "$patches_file" "$patches_asset" >&2 || return 1
-	gh_dl "$index_file" "$index_asset" >&2 || return 1
-
-	trust_key=$(jq -er '.bundle.public_key | strings | select(test("^[[:xdigit:]]{64}$"))' "$index_file") || {
-		epr "The Reseam release index does not contain a valid bundle signing public key."
-		return 1
-	}
-
-	local changelog="${patches_dir}/changelog.md"
-	local marker="Reseam patches: ${patches_src}@${patches_tag}"
-	if ! grep -Fqx "$marker" "$changelog" 2>/dev/null; then
-		{
-			echo "$marker"
-			echo "CLI: Reseam ${cli_tag#v}"
-			echo "Patches: ${patches_src}/rvx-patches.reseam"
-			echo "[Changelog](https://github.com/${patches_src}/releases/tag/${patches_tag})"
-		} >>"$changelog"
-	fi
-
-	printf '%s %s %s %s %s %s\n' "$cli_file" "$cli_tag" "$patches_file" "$patches_tag" "$index_file" "$trust_key"
-}
-
 reseam_supported_version() {
 	local index_file=$1 tag=$2 pkg_name=$3
 	jq -r --arg tag "${tag#v}" --arg pkg "$pkg_name" '
