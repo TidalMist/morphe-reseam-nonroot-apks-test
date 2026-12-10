@@ -796,39 +796,50 @@ get_direct_pkg_name() { cut -d- -f1 <<<"$__DIRECT_APKNAME__"; }
 get_direct_resp() { __DIRECT_APKNAME__=$(awk -F/ '{print $NF}' <<<"$1"); }
 # --------------------------------------------------
 
-patch_apk() {
-	local stock_input=$1 patched_apk=$2 patcher_args=$3 cli_jar=$4 patches_jar=$5
-	# Reseam patching path: pass each bundle with its matching public trust key.
-	if [ "${6-}" = reseam ]; then
-		local metadata_file=${7-}
-		local signing_cert="${TEMP_DIR}/ks.jhc.x509.der"
-		shift 7
-		if [ -z "$metadata_file" ] || [ ! -s "$metadata_file" ] || [ ! -f "${CWD}/ks.jhc.pk8" ] || [ ! -f "${CWD}/ks.jhc.x509.pem" ]; then
-			epr "Reseam metadata or the existing ks.jhc signing key is missing."
-			return 1
-		fi
-		openssl x509 -in "${CWD}/ks.jhc.x509.pem" -outform DER -out "$signing_cert" || {
-			epr "Could not convert the existing signing certificate to DER."
-			return 1
-		}
-		local -a cmd=( "$cli_jar" patch "$stock_input" )
-		while IFS=$'\t' read -r bundle_path trust_key; do
-			[ -n "$bundle_path" ] || continue
-			cmd+=(--bundle "$bundle_path" --trust "$trust_key")
-		done < <(jq -r '.bundles[] | [.path,.trust_key] | @tsv' "$metadata_file")
-		cmd+=(--output "$patched_apk" --key "${CWD}/ks.jhc.pk8" --cert "$signing_cert")
-		cmd+=("$@")
-		pr "Patching with Reseam ($(jq '.bundles | length' "$metadata_file") bundle asset(s))"
-		if RUST_LOG=info "${cmd[@]}"; then
-			[ -s "$patched_apk" ] || {
-				epr "Reseam did not create the expected APK."
-				return 1
-			}
-			return 0
-		fi
-		rm -f "$patched_apk"
+_reseam_create_temporary_signing_identity() {
+	local identity_dir="${TEMP_DIR}/reseam-signing"
+	local key_pem="$identity_dir/temporary-ecdsa.pem"
+	RESEAM_SIGNING_KEY="$identity_dir/temporary-ecdsa.pk8"
+	local cert_pem="$identity_dir/temporary-ecdsa.x509.pem"
+	RESEAM_SIGNING_CERT="$identity_dir/temporary-ecdsa.x509.der"
+
+	if [ -s "$RESEAM_SIGNING_KEY" ] && [ -s "$RESEAM_SIGNING_CERT" ]; then
+		return 0
+	fi
+	command -v openssl >/dev/null 2>&1 || {
+		epr "OpenSSL is required to create Reseam's temporary ECDSA P-256 signing identity."
+		return 1
+	}
+	mkdir -p "$identity_dir" || return 1
+	rm -f "$key_pem" "$RESEAM_SIGNING_KEY" "$cert_pem" "$RESEAM_SIGNING_CERT"
+	if ! openssl ecparam -name prime256v1 -genkey -noout -out "$key_pem" ||
+		! openssl pkcs8 -topk8 -nocrypt -in "$key_pem" -outform DER -out "$RESEAM_SIGNING_KEY" ||
+		! openssl req -new -x509 -key "$key_pem" -out "$cert_pem" -days 2 -subj "/CN=Reseam temporary build key" ||
+		! openssl x509 -in "$cert_pem" -outform DER -out "$RESEAM_SIGNING_CERT"; then
+		rm -f "$key_pem" "$RESEAM_SIGNING_KEY" "$cert_pem" "$RESEAM_SIGNING_CERT"
+		epr "Could not generate Reseam's temporary ECDSA P-256 signing identity."
 		return 1
 	fi
+	chmod 600 "$key_pem" "$RESEAM_SIGNING_KEY" || return 1
+	openssl pkey -inform DER -in "$RESEAM_SIGNING_KEY" -noout >/dev/null || {
+		epr "Generated Reseam private key is invalid."
+		return 1
+	}
+}
+
+patch_apk() {
+	local stock_input=$1 patched_apk=$2 patcher_args=$3 cli_jar=$4 patches_jar=$5
+	# Reseam requires ECDSA P-256; final published APKs are re-signed with the
+	# unchanged JHC identity by publish_patched_apk after ABI splitting/alignment.
+	if [ "${6-}" = reseam ]; then
+		local metadata_file=${7-}
+		shift 7
+		if [ -z "$metadata_file" ] || [ ! -s "$metadata_file" ] || [ ! -f "${CWD}/ks.jhc.pk8" ] || [ ! -f "${CWD}/ks.jhc.x509.pem" ]; then
+			epr "Reseam metadata or the existing final JHC signing identity is missing."
+			return 1
+		fi
+		_reseam_create_temporary_signing_identity || return 1
+		local -a cmd=( "$cli_jar" patch "$stock_input" )
 
 	# ReVanced/Morphe patching path.
 	# Retained note from the original ABI handling; filtering now lives in lib/apk.sh.
