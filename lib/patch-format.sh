@@ -28,7 +28,7 @@ detect_patch_format() {
 			epr "Could not read the selected patch release: $source ($version)."
 			return 1
 		}
-		formats=$(jq -r '[.assets[]?.name | capture("\\.(reseam|rvp|mpp)$")?.[1]] | unique | .[]' <<<"$release") || return 1
+		formats=$(jq -r '[.assets[]?.name | try capture("\\.(?<ext>reseam|rvp|mpp)$").ext catch empty] | unique | .[]' <<<"$release") || return 1
 		count=$(jq -r '[.assets[]?.name | select(test("\\.(reseam|rvp|mpp)$"))] | length' <<<"$release") || return 1
 		if [ -z "$formats" ] || [ "$(wc -l <<<"$formats")" -ne 1 ]; then
 			epr "Could not determine one patch format from $source release assets. Expected only .reseam, .rvp, or .mpp assets."
