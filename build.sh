@@ -97,8 +97,7 @@ for table_name in $(toml_get_table_names); do
 			abort "reseam-bundles must be a non-empty array of owner/repository strings for '$table_name'"
 		reseam_index_url=$(toml_get "$t" reseam-index-url) || reseam_index_url=$(toml_get "$main_config_t" reseam-index-url) || reseam_index_url=""
 		if ! PREBUILTS="$(get_reseam_prebuilts "$cli_src" "$cli_ver" "$reseam_bundles_json" "$patches_ver" "$reseam_index_url")"; then
-			epr "Could not get Reseam CLI and bundle assets for '$table_name'"
-			continue
+			abort "Could not get Reseam CLI and bundle assets for '$table_name'; refusing to publish an incomplete build."
 		fi
 		read -r cli_jar cli_tag reseam_meta_file <<<"$PREBUILTS"
 		patches_jar=$(jq -r '.bundles[0].path' "$reseam_meta_file")
@@ -122,8 +121,7 @@ for table_name in $(toml_get_table_names); do
 		fi
 		cli_ver=$(toml_get "$t" cli-version) || cli_ver=$DEF_CLI_VER
 		if ! PREBUILTS="$(get_prebuilts "$cli_src" "$cli_ver" "$patches_src" "$patches_ver" "$patch_format")"; then
-			epr "Could not get prebuilts for '$table_name'"
-			continue
+			abort "Could not get prebuilts for '$table_name'; refusing to publish an incomplete build."
 		fi
 		read -r patches_jar cli_jar <<<"$PREBUILTS"
 	fi
