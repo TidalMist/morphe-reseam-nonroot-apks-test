@@ -24,7 +24,12 @@ jobs:
       - name: Bash syntax
         run: |
           for script in build.sh utils.sh build-termux.sh lib/*.sh; do
-            bash -n "$script"
+            if ! bash -n "$script"; then
+              echo "Syntax failure in $script; parser context follows:"
+              bash -nv "$script" > /tmp/bash-parse.log 2>&1 || true
+              tail -n 100 /tmp/bash-parse.log
+              exit 1
+            fi
           done
       - name: Python tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
