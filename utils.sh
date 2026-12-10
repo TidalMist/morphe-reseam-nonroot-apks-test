@@ -73,7 +73,7 @@ java() {
 }
 
 get_prebuilts() {
-	local cli_src=$1 cli_ver=$2 patches_src=$3 patches_ver=$4
+	local cli_src=$1 cli_ver=$2 patches_src=$3 patches_ver=$4 patches_ext=${5:?patch bundle extension is required}
 	pr "Getting prebuilts (${patches_src%/*})" >&2
 	local cl_dir=${patches_src%/*}
 	cl_dir=${TEMP_DIR}/${cl_dir,,}-rv
@@ -106,7 +106,7 @@ get_prebuilts() {
 			file=$(find "$dir" -maxdepth 1 -name "*cli-${name_ver#v}*.jar" -o -name "*desktop-${name_ver#v}*.jar" -type f 2>/dev/null)
 			local grab_cl="false"
 		elif [ "$tag" = "Patches" ]; then
-			file=$(find "$dir" -maxdepth 1 -name "*patches-${name_ver#v}.*" -type f 2>/dev/null)
+			file=$(find "$dir" -maxdepth 1 -name "*patches-${name_ver#v}.$patches_ext" -type f 2>/dev/null)
 			local grab_cl="true"
 		else abort unreachable; fi
 
@@ -120,7 +120,11 @@ get_prebuilts() {
 			local resp asset name
 			resp=$(gh_req "$rv_rel" -) || return 1
 			tag_name=$(jq -r '.tag_name' <<<"$resp") || return 1
-			matches=$(jq -e '.assets | map(select(.name | (endswith("asc") or endswith("json")) | not))' <<<"$resp") || return 1
+			if [ "$tag" = "Patches" ]; then
+				matches=$(jq -e --arg ext ".$patches_ext" '[.assets[]? | select(.name | endswith($ext))]' <<<"$resp") || return 1
+			else
+				matches=$(jq -e '.assets | map(select(.name | (endswith("asc") or endswith("json")) | not))' <<<"$resp") || return 1
+			fi
 			if [ "$(jq 'length' <<<"$matches")" -gt 1 ]; then
 				local matches_new
 				matches_new=$(jq -e -r 'map(select(.name | contains("-dev") | not))' <<<"$matches")
@@ -129,17 +133,19 @@ get_prebuilts() {
 				fi
 			fi
 			if [ "$(jq 'length' <<<"$matches")" -eq 0 ]; then
-				epr "No asset was found"
+				epr "No .$patches_ext patch bundle was found in the selected release."
+				return 1
+			elif [ "$(jq 'length' <<<"$matches")" -ne 1 ] && [ "$tag" = "Patches" ]; then
+				epr "More than one .$patches_ext patch bundle was found; refusing to choose an arbitrary asset."
 				return 1
 			elif [ "$(jq 'length' <<<"$matches")" -ne 1 ]; then
-				wpr "More than 1 asset was found for this release. Falling back to the first one found..."
+				wpr "More than 1 CLI asset was found for this release. Falling back to the first one found..."
 			fi
 			asset=$(jq -r ".[0]" <<<"$matches")
 			url=$(jq -r .url <<<"$asset")
 			name=$(jq -r .name <<<"$asset")
 			if [ "$tag" = "Patches" ]; then
-				local name_ext="${name##*.}"
-				name="patches-${tag_name#v}.${name_ext}"
+				name="patches-${tag_name#v}.$patches_ext"
 			fi
 
 			file="${dir}/${name}"
@@ -271,18 +277,29 @@ config_update() {
 		t=$(toml_get_table "$table_name")
 		enabled=$(toml_get "$t" enabled) || enabled=true
 		if [ "$enabled" = "false" ]; then continue; fi
-		PATCHER=$(toml_get "$t" patcher) || PATCHER=revanced-morphe
-		[ "$PATCHER" = legacy ] && PATCHER=revanced-morphe
+		PATCHER=$(toml_get "$t" patcher) || PATCHER=""
 		PATCHES_SRC=$(toml_get "$t" patches-source) || PATCHES_SRC=$DEF_PATCHES_SRC
 		PATCHES_VER=$(toml_get "$t" patches-version) || PATCHES_VER=$DEF_PATCHES_VER
-		local source_key="$PATCHES_SRC/$PATCHES_VER"
+		RESEAM_SOURCES_JSON=$(jq -c --arg fallback "$PATCHES_SRC" 'if has("reseam-bundles") then .["reseam-bundles"] else [$fallback] end' <<<"$t") ||
+			abort "config_update error: invalid reseam-bundles"
+		PATCH_FORMAT=$(detect_patch_format "$RESEAM_SOURCES_JSON" "$PATCHES_VER") ||
+			abort "config_update error: could not detect patch format for '$table_name'"
+		case "$PATCH_FORMAT" in
+			reseam) DETECTED_PATCHER=reseam ;;
+			rvp|mpp) DETECTED_PATCHER=revanced-morphe ;;
+			*) abort "config_update error: unsupported patch format '$PATCH_FORMAT'" ;;
+		esac
+		if [ -n "$PATCHER" ] && [ "$PATCHER" != "$DETECTED_PATCHER" ]; then
+			abort "config_update error: patcher='$PATCHER' conflicts with detected .$PATCH_FORMAT assets in '$table_name'"
+		fi
+		PATCHER=$DETECTED_PATCHER
+		local source_key="$PATCHES_SRC/$PATCHES_VER/$PATCH_FORMAT"
 		if [ "$PATCHER" = reseam ]; then
 			local cli_src cli_ver cli_rel cli_release cli_tag cli_marker reseam_key
 			local reseam_sources_json reseam_source source_release source_tag source_url source_marker update_needed
 			cli_src=$(toml_get "$t" reseam-cli-source) || cli_src=$DEF_RESEAM_CLI_SRC
 			cli_ver=$(toml_get "$t" reseam-cli-version) || cli_ver=$DEF_RESEAM_CLI_VER
-			reseam_sources_json=$(jq -c --arg fallback "$PATCHES_SRC" 'if has("reseam-bundles") then .["reseam-bundles"] else [$fallback] end' <<<"$t") ||
-				abort "config_update error: invalid reseam-bundles"
+			reseam_sources_json=$RESEAM_SOURCES_JSON
 			jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))' <<<"$reseam_sources_json" >/dev/null ||
 				abort "config_update error: reseam-bundles must be a non-empty array of owner/repository strings"
 			local index_override
@@ -356,8 +373,8 @@ config_update() {
 				last_patches=$(gh_req "$rv_rel/tags/${PATCHES_VER}" -) || continue
 			fi
 			tag_name=$(jq -e -r '.tag_name' <<<"$last_patches") || abort "config_update error: No tag name"
-			if ! last_patches=$(jq -e -r '.assets[] | select(.name | (endswith("asc") or endswith("json")) | not) | .name' <<<"$last_patches"); then
-				abort "config_update error: '$last_patches'"
+			if ! last_patches=$(jq -e -r --arg ext ".$PATCH_FORMAT" '[.assets[]? | select(.name | endswith($ext))] | if length == 1 then .[0].name else error("Expected exactly one .$PATCH_FORMAT patch bundle") end' <<<"$last_patches"); then
+				abort "config_update error: selected release for '$PATCHES_SRC' does not contain exactly one .$PATCH_FORMAT asset"
 			fi
 			if [ "$last_patches" ]; then
 				local name_ext="${last_patches##*.}"
@@ -1251,5 +1268,6 @@ description=${4}" >"${6}/module.prop"
 
 
 # Shared Reseam and APK publishing helpers.
+source "${CWD}/lib/patch-format.sh"
 source "${CWD}/lib/reseam.sh"
 source "${CWD}/lib/apk.sh"
