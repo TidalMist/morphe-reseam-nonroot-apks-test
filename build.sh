@@ -155,7 +155,18 @@ for table_name in $(toml_get_table_names); do
 	} || app_args[include_stock]=merged
 
 	for dl_from in "${DL_SRCS[@]}"; do
-		if app_args[${dl_from}_dlurl]=$(toml_get "$t" "${dl_from}-dlurl"); then
+		if [ "$dl_from" = archive ] && jq -e 'has("archive-dlurl")' <<<"$t" >/dev/null; then
+			jq -e '.["archive-dlurl"] | (type == "string" or (type == "array" and length > 0 and all(.[]; type == "string" and length > 0)))' <<<"$t" >/dev/null ||
+				abort "archive-dlurl must be a URL string or a non-empty array of URL strings for '$table_name'"
+			mapfile -t archive_urls < <(jq -r '.["archive-dlurl"] | if type == "array" then .[] else . end' <<<"$t")
+			for i in "${!archive_urls[@]}"; do
+				archive_urls[i]=${archive_urls[i]%/}
+				archive_urls[i]=${archive_urls[i]%download}
+				archive_urls[i]=${archive_urls[i]%/}
+			done
+			app_args[archive_dlurl]=$(printf '%s\\n' "${archive_urls[@]}")
+			app_args[dl_from]=archive
+		elif app_args[${dl_from}_dlurl]=$(toml_get "$t" "${dl_from}-dlurl"); then
 			app_args[${dl_from}_dlurl]=${app_args[${dl_from}_dlurl]%/}
 			app_args[${dl_from}_dlurl]=${app_args[${dl_from}_dlurl]%download}
 			app_args[${dl_from}_dlurl]=${app_args[${dl_from}_dlurl]%/}
