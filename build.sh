@@ -70,7 +70,7 @@ for table_name in $(toml_get_table_names); do
 	vtf "$enabled" "enabled"
 	if [ "$enabled" = false ]; then continue; fi
 	if ((idx >= PARALLEL_JOBS)); then
-		wait -n
+		wait -n || abort "One or more build workers failed."
 		idx=$((idx - 1))
 	fi
 
