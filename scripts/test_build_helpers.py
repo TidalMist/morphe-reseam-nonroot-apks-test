@@ -171,6 +171,14 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_config_places_apkmirror_after_archive_in_every_profile(self) -> None:
+        content = (ROOT / "config.toml").read_text(encoding="utf-8")
+        profiles = re.split(r"(?m)(?=^\\[[^\\]]+\\]\\s*$)", content)
+        for profile in profiles:
+            if "archive-dlurl" not in profile or "apkmirror-dlurl" not in profile:
+                continue
+            self.assertLess(profile.index("archive-dlurl"), profile.index("apkmirror-dlurl"))
+
     def test_config_keeps_engines_and_disabled_profiles_consistent(self) -> None:
         config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
         profiles = {name: value for name, value in config.items() if isinstance(value, dict)}
