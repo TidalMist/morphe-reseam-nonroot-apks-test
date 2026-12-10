@@ -350,6 +350,77 @@ req() {
 		-H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8" \
 		-H "Accept-Language: en-US,en;q=0.9"
 }
+
+# APKMirror may challenge GitHub-hosted runners. Use FlareSolverr only after a
+# normal request fails; keep the rest of the download pipeline unchanged.
+APKMIRROR_COOKIE_HEADER=""
+APKMIRROR_USER_AGENT=""
+
+_apkmirror_flaresolverr_get() {
+	local url=$1 endpoint response status html cookies user_agent
+	endpoint=${APKMIRROR_FLARESOLVERR_URL:-http://127.0.0.1:8191/v1}
+	command -v jq >/dev/null 2>&1 || {
+		epr "jq is required for the APKMirror Cloudflare fallback."
+		return 1
+	}
+	response=$(curl --connect-timeout 5 --max-time 90 -fsS -X POST "$endpoint" \
+		-H "Content-Type: application/json" \
+		--data "$(jq -nc --arg url "$url" '{cmd:"request.get",url:$url,maxTimeout:60000}')" 2>/dev/null) || {
+		epr "FlareSolverr request failed for: $url"
+		return 1
+	}
+	status=$(jq -r '.status // empty' <<<"$response")
+	if [ "$status" != "ok" ]; then
+		epr "FlareSolverr could not solve APKMirror request (status: ${status:-unknown})."
+		return 1
+	fi
+	html=$(jq -r '.solution.response // empty' <<<"$response")
+	if [ -z "$html" ]; then
+		epr "FlareSolverr returned an empty response for: $url"
+		return 1
+	fi
+	APKMIRROR_COOKIE_HEADER=$(jq -r '[.solution.cookies[]? | "\(.name)=\(.value)"] | join("; ")' <<<"$response")
+	APKMIRROR_USER_AGENT=$(jq -r '.solution.userAgent // empty' <<<"$response")
+	printf '%s' "$html"
+}
+
+apkmirror_req() {
+	local url=$1 output=$2 response tmp
+	if [ -n "$APKMIRROR_COOKIE_HEADER" ]; then
+		response=$(_req "$url" - \
+			-H "User-Agent: ${APKMIRROR_USER_AGENT:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
+			-H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+			-H "Accept-Language: en-US,en;q=0.9" \
+			-H "Cookie: $APKMIRROR_COOKIE_HEADER") || response=""
+	else
+		response=$(req "$url" -) || response=""
+	fi
+	if [ -z "$response" ]; then
+		epr "Direct APKMirror request failed; trying FlareSolverr: $url"
+		response=$(_apkmirror_flaresolverr_get "$url") || return 1
+	fi
+	if [ "$output" = "-" ]; then
+		printf '%s\\n' "$response"
+		return 0
+	fi
+	tmp="$(dirname "$output")/tmp.$(basename "$output").$"
+	if ! printf '%s' "$response" > "$tmp"; then
+		rm -f "$tmp"
+		return 1
+	fi
+	mv -f "$tmp" "$output"
+}
+
+apkmirror_download() {
+	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
+	if [ -n "$APKMIRROR_COOKIE_HEADER" ]; then
+		_req "$url" "$output" \
+			-H "User-Agent: ${APKMIRROR_USER_AGENT:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
+			-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $APKMIRROR_COOKIE_HEADER"
+	else
+		req "$url" "$output"
+	fi
+}
 _is_zip_archive() {
 	local file=$1 magic
 	[ -s "$file" ] || return 1
@@ -526,7 +597,7 @@ dl_apkmirror() {
 	apkmname=$($HTMLQ "h1.marginZero" --text <<<"$__APKMIRROR_RESP__")
 	apkmname="${apkmname,,}" apkmname="${apkmname// /-}" apkmname="${apkmname//[^a-z0-9-]/}"
 	url="${url}/${apkmname}-${version//./-}-release/"
-	resp=$(req "$url" -) || return 1
+	resp=$(apkmirror_req "$url" -) || return 1
 	node=$($HTMLQ "div.table-row.headerFont:nth-last-child(1)" -r "span:nth-child(n+3)" <<<"$resp")
 	if [ "$node" ]; then
 		for type in APK BUNDLE; do
@@ -538,13 +609,13 @@ dl_apkmirror() {
 			fi
 		done
 		if [ -z "$dlurl" ]; then return 1; fi
-		resp=$(req "$dlurl" -)
+		resp=$(apkmirror_req "$dlurl" -)
 	fi
 	url=$(echo "$resp" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn") || return 1
-	url=$(req "$url" - | $HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]") || return 1
+	url=$(apkmirror_req "$url" - | $HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]") || return 1
 
 	if [ "$is_bundle" = true ]; then
-		req "$url" "${output}.apkm" || return 1
+		apkmirror_download "$url" "${output}.apkm" || return 1
 		if ! _is_zip_archive "${output}.apkm"; then
 			epr "APKMirror returned invalid bundle content instead of an APKM archive."
 			rm -f "${output}.apkm"
@@ -552,7 +623,7 @@ dl_apkmirror() {
 		fi
 		merge_splits "${output}.apkm" "${output}" || return 1
 	else
-		req "$url" "${output}" || return 1
+		apkmirror_download "$url" "${output}" || return 1
 		if ! _is_zip_archive "$output"; then
 			epr "APKMirror returned invalid content instead of an APK archive."
 			rm -f "$output"
@@ -563,7 +634,7 @@ dl_apkmirror() {
 }
 get_apkmirror_vers() {
 	local vers apkm_resp
-	apkm_resp=$(req "https://www.apkmirror.com/uploads/?appcategory=${__APKMIRROR_CAT__}" -)
+	apkm_resp=$(apkmirror_req "https://www.apkmirror.com/uploads/?appcategory=${__APKMIRROR_CAT__}" -)
 	vers=$(sed -n 's;.*Version:</span><span class="infoSlide-value">\(.*\) </span>.*;\1;p' <<<"$apkm_resp" | awk '{$1=$1}1')
 
 	vers=$(grep -iv "\(beta\|alpha\)" <<<"$vers")
@@ -576,7 +647,7 @@ get_apkmirror_vers() {
 }
 get_apkmirror_pkg_name() { sed -n 's;.*id=\(.*\)" class="accent_color.*;\1;p' <<<"$__APKMIRROR_RESP__"; }
 get_apkmirror_resp() {
-	__APKMIRROR_RESP__=$(req "${1}" -) || return 1
+	__APKMIRROR_RESP__=$(apkmirror_req "${1}" -) || return 1
 	__APKMIRROR_CAT__="${1##*/}"
 }
 
