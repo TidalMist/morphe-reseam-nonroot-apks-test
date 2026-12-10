@@ -87,7 +87,7 @@ get_prebuilts() {
 		mkdir -p "$dir"
 
 		local release_url="https://api.github.com/repos/${src}/releases"
-		local response release_tag asset_matches asset name url file staged_file
+		local response release_tag asset_matches asset name url file staged_file marker
 		if [ "$ver" = "dev" ]; then
 			response=$(gh_req "$release_url" -) || return 1
 			ver=$(jq -er '[.[].tag_name | strings] | join("\n")' <<<"$response" | get_highest_ver) || return 1
@@ -135,8 +135,14 @@ get_prebuilts() {
 		fi
 
 		if [ "$kind" = "Patches" ]; then
-			echo "Patches: ${src}/${name}  " >>"${cl_dir}/changelog.md"
-			echo -e "[Changelog](https://github.com/${src}/releases/tag/${release_tag})\n" >>"${cl_dir}/changelog.md"
+			marker="Patches: ${src}/${name}  "
+			if ! grep -Fqx "$marker" "${cl_dir}/changelog.md" 2>/dev/null; then
+				printf '%s\n' "$marker" >>"${cl_dir}/changelog.md"
+			fi
+			marker="[Changelog](https://github.com/${src}/releases/tag/${release_tag})"
+			if ! grep -Fqx "$marker" "${cl_dir}/changelog.md" 2>/dev/null; then
+				printf '%s\n\n' "$marker" >>"${cl_dir}/changelog.md"
+			fi
 			if [ "$REMOVE_RV_INTEGRATIONS_CHECKS" = "true" ]; then
 				local extensions_ext
 				extensions_ext=$(unzip -l "${file}" "extensions/shared.*" | grep -o "shared\..*") || return 1
@@ -163,7 +169,10 @@ get_prebuilts() {
 				rm -rf "${file}-zip"
 			fi
 		else
-			echo "CLI: ${src}/${name}  " >>"${cl_dir}/changelog.md"
+			marker="CLI: ${src}/${name}  "
+			if ! grep -Fqx "$marker" "${cl_dir}/changelog.md" 2>/dev/null; then
+				printf '%s\n' "$marker" >>"${cl_dir}/changelog.md"
+			fi
 		fi
 		echo -n "$file "
 	done
