@@ -14,7 +14,6 @@ reseam-args = [
   "--option", "Theme.darkThemeColor=@android:color/system_neutral1_900",
   "--option", "Theme.lightThemeColor=@android:color/system_neutral1_50",
 ]
-patcher = "reseam"
 rv-brand = "rvx-anddea"
 riplib = false
 build-mode = "apk"
@@ -35,7 +34,6 @@ reseam-args = [
   "--option", "Theme.darkThemeColor=@color/m3_ref_palette_dynamic_neutral_variant6",
   "--option", "Theme.lightThemeColor=@color/m3_ref_palette_dynamic_neutral_variant98",
 ]
-patcher = "reseam"
 rv-brand = "rvx-anddea"
 
 riplib = false
@@ -56,7 +54,6 @@ reseam-args = [
   "--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube",
   "--option", "Theme.darkThemeColor=#FF000000",
 ]
-patcher = "reseam"
 rv-brand = "rvx-anddea"
 # Theme color is set by the Reseam Theme.darkThemeColor option above.
 riplib = false
@@ -77,7 +74,6 @@ reseam-args = [
   "--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube",
   "--option", "Theme.darkThemeColor=#FF0F0F0F",
 ]
-patcher = "reseam"
 rv-brand = "rvx-anddea"
 
 riplib = false
@@ -98,7 +94,6 @@ reseam-args = [
   "--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube",
   "--option", "Theme.darkThemeColor=#FF212121",
 ]
-patcher = "reseam"
 rv-brand = "rvx-anddea"
 
 riplib = false
@@ -111,7 +106,6 @@ excluded-patches = ""
 remove-rv-integrations-checks = false
 
 [MaterialYou-morphe]
-patcher = "revanced-morphe"
 app-name = "materiiaalyou"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
@@ -126,7 +120,6 @@ included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Darker-MaterialYou-morphe]
-patcher = "revanced-morphe"
 app-name = "d-arker-materiiiaalyou"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
@@ -141,7 +134,6 @@ included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Black-morphe]
-patcher = "revanced-morphe"
 app-name = "blacck"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
@@ -156,7 +148,6 @@ included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Dark-morphe]
-patcher = "revanced-morphe"
 app-name = "daarrk"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
@@ -171,7 +162,6 @@ included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Grey-morphe]
-patcher = "revanced-morphe"
 app-name = "greey"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
@@ -186,7 +176,6 @@ included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [MaterialYou-rv]
-patcher = "revanced-morphe"
 app-name = "materiialyou"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
@@ -200,7 +189,6 @@ included-patches = "'Change version code'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Darker-MaterialYou-rv]
-patcher = "revanced-morphe"
 app-name = "d-arker-materiiialyou"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
@@ -214,7 +202,6 @@ included-patches = "'Change version code'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Black-rv]
-patcher = "revanced-morphe"
 app-name = "blaack"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
@@ -228,7 +215,6 @@ included-patches = "'Change version code'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Dark-rv]
-patcher = "revanced-morphe"
 app-name = "daark"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
@@ -242,7 +228,6 @@ included-patches = "'Change version code'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [Grey-rv]
-patcher = "revanced-morphe"
 app-name = "grrey"
 cli-source = "ReVanced/revanced-cli"
 build-mode = "apk"
@@ -256,7 +241,6 @@ included-patches = "'Change version code'"
 excluded-patches = "'Change header' 'Custom branding'"
 
 [BlackA6-7]
-patcher = "revanced-morphe"
 enabled = false
 patches-version = "dev"
 remove-rv-integrations-checks = false
@@ -274,7 +258,6 @@ included-patches = ""
 excluded-patches = "'Custom branding icon for YouTube' 'Custom branding name for YouTube' 'Custom header for YouTube'"
 
 [DarkA6-7]
-patcher = "revanced-morphe"
 enabled = false
 patches-version = "dev"
 remove-rv-integrations-checks = false
