@@ -48,11 +48,24 @@ jobs:
             fi
           fi
 
+      - name: Start FlareSolverr
+        run: |
+          docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:8191/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs flaresolverr
+          exit 1
+
       - name: Build modules/APKs
         run: if [ -f "config.json" ]; then bash ./build.sh config.json; else bash ./build.sh config.toml; fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: $GITHUB_REPOSITORY
+          APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
 
       - name: Upload test APK artifacts
         uses: actions/upload-artifact@v4
