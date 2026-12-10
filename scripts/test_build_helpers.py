@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 import zipfile
 from pathlib import Path
@@ -137,6 +138,33 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no unique -all.jar", result.stderr)
+
+    def test_config_keeps_engines_and_disabled_profiles_consistent(self) -> None:
+        config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
+        profiles = {name: value for name, value in config.items() if isinstance(value, dict)}
+        expected_disabled = {
+            "MaterialYou-rv",
+            "Darker-MaterialYou-rv",
+            "Black-rv",
+            "Dark-rv",
+            "Grey-rv",
+            "BlackA6-7",
+            "DarkA6-7",
+        }
+        disabled = {name for name, profile in profiles.items() if profile.get("enabled", True) is False}
+        self.assertEqual(disabled, expected_disabled)
+        self.assertEqual(len(profiles), 17)
+        self.assertFalse(any("riplib" in profile for profile in profiles.values()))
+        for name, profile in profiles.items():
+            if "remove-rv-integrations-checks" in profile:
+                self.assertIsInstance(profile["remove-rv-integrations-checks"], bool, name)
+            if name.endswith("-rvx-anddea"):
+                self.assertEqual(profile.get("patches-source"), "anddea/revanced-patches")
+                self.assertEqual(profile.get("rv-brand"), "rvx-anddea")
+                self.assertTrue(all(isinstance(arg, str) for arg in profile.get("reseam-args", [])))
+            if name.endswith("-morphe"):
+                self.assertEqual(profile.get("patches-source"), "MorpheApp/morphe-patches")
+                self.assertEqual(profile.get("rv-brand"), "morphe")
 
     def test_patch_format_detects_reseam_assets(self) -> None:
         result = self._bash(
