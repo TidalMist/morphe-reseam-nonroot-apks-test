@@ -205,6 +205,26 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_apkmirror_download_refreshes_solver_session_once(self) -> None:
+        result = self._utils_bash(
+            """printf 'old-cookie' > "$TEMP_DIR/apkmirror-cookies.txt"
+            printf 'Mozilla/5.0 old' > "$TEMP_DIR/apkmirror-user-agent.txt"
+            download_attempt=0
+            _req() {
+                if [[ "$2" == "-" ]]; then
+                    printf '<html>refreshed session</html>'
+                    return 0
+                fi
+                download_attempt=$((download_attempt + 1))
+                [[ "$download_attempt" -eq 1 ]] && return 22
+                printf 'valid-apk-archive' > "$2"
+            }
+            apkmirror_download "https://www.apkmirror.com/download/test.apk" "$TEMP_DIR/test.apk" "https://www.apkmirror.com/apk/test/" || exit 1
+            [[ "$(cat "$TEMP_DIR/test.apk")" == valid-apk-archive ]]
+            [[ "$download_attempt" -eq 2 ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_config_places_apkmirror_after_archive_in_every_profile(self) -> None:
         content = (ROOT / "config.toml").read_text(encoding="utf-8")
         profiles = re.split(r"(?m)(?=^\[[^\]]+\]\s*$)", content)
