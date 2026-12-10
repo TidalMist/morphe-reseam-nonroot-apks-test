@@ -407,7 +407,7 @@ apkmirror_req() {
 		printf '%s\n' "$response"
 		return 0
 	fi
-	tmp="$(dirname "$output")/tmp.$(basename "$output").$"
+	tmp="$(dirname "$output")/tmp.$(basename "$output").$$"
 	if ! printf '%s' "$response" > "$tmp"; then
 		rm -f "$tmp"
 		return 1
