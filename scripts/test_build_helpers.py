@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BASH = shutil.which("bash")
+
+
+class BuildHelperTests(unittest.TestCase):
+    def setUp(self) -> None:
+        for tool in ("bash", "zip", "unzip", "awk", "sed"):
+            if not shutil.which(tool):
+                self.skipTest(f"missing tool: {tool}")
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.sdk = self.root / "sdk" / "build-tools" / "35.0.0"
+        self.sdk.mkdir(parents=True)
+        self.build = self.root / "build"
+        self.build.mkdir()
+        self.temp_dir = self.root / "temp"
+        self.temp_dir.mkdir()
+        (self.root / "ks.jhc.pk8").write_text("test-key", encoding="utf-8")
+        (self.root / "ks.jhc.x509.pem").write_text("test-cert", encoding="utf-8")
+        self.universal = self.root / "universal.apk"
+        with zipfile.ZipFile(self.universal, "w") as apk:
+            apk.writestr("AndroidManifest.xml", b"manifest")
+            for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
+                apk.writestr(f"lib/{abi}/libfixture.so", b"native")
+        self._tool(
+            "aapt2",
+            "#!/usr/bin/env bash\nset -euo pipefail\n"
+            "if [[ \"$1\" == optimize ]]; then cp \"$4\" \"$6\"; exit 0; fi\n"
+            "if [[ \"$1\" == dump && \"$2\" == badging ]]; then echo \"package: name='app.rvx.android.youtube' versionCode='1'\"; exit 0; fi\n"
+            "exit 1\n",
+        )
+        self._tool(
+            "zipalign",
+            "#!/usr/bin/env bash\nset -euo pipefail\n"
+            "if [[ \"$1\" == -c ]]; then [[ -f \"${@: -1}\" ]]; exit; fi\n"
+            "cp \"$5\" \"$6\"\n",
+        )
+        self._tool(
+            "apksigner",
+            "#!/usr/bin/env bash\nset -euo pipefail\n"
+            "if [[ \"$1\" == sign || \"$1\" == verify ]]; then exit 0; fi\nexit 1\n",
+        )
+        self.env = os.environ.copy()
+        self.env.update({
+            "ANDROID_HOME": str(self.root / "sdk"),
+            "CWD": str(self.root),
+            "TEMP_DIR": str(self.temp_dir),
+            "BUILD_DIR": str(self.build),
+        })
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def _tool(self, name: str, source: str) -> None:
+        path = self.sdk / name
+        path.write_text(source, encoding="utf-8")
+        path.chmod(0o755)
+
+    def _bash(self, body: str) -> subprocess.CompletedProcess[str]:
+        command = f'''
+source "{ROOT / "lib/apk.sh"}"
+source "{ROOT / "lib/reseam.sh"}"
+CWD="{self.root}"
+TEMP_DIR="{self.temp_dir}"
+BUILD_DIR="{self.build}"
+epr() {{ echo "$*" >&2; }}
+pr() {{ :; }}
+list_args() {{ tr -d '\\t\\r' <<<"$1" | tr -s ' ' | sed 's/" "/"\\n"/g' | sed 's/\\([^\"]\\)"\\([^\"]\\)/\\1'\\''\\2/g' | grep -v '^$' || :; }}
+{body}
+'''
+        return subprocess.run([BASH, "-lc", command], env=self.env, text=True, capture_output=True)
+
+    def test_multiple_bundle_catalog_is_combined_and_deduplicated(self) -> None:
+        cli = self.root / "fake-reseam"
+        cli.write_text(
+            "#!/usr/bin/env bash\nset -euo pipefail\n"
+            "if [[ \"$1\" == bundle && \"$2\" == list ]]; then\n"
+            "  case \"$3\" in first.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"darkColor\"}]}]}';;\n"
+            "    second.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"darkColor\"}]},{\"id\":\"gms\",\"name\":\"GmsCore support\",\"options\":[{\"key\":\"packageNameYouTube\"}]}]}';;\n"
+            "  esac\nelse exit 2; fi\n",
+            encoding="utf-8",
+        )
+        cli.chmod(0o755)
+        metadata = self.root / "meta.json"
+        metadata.write_text(json.dumps({"bundles": [
+            {"path": "first.reseam", "trust_key": "aa"},
+            {"path": "second.reseam", "trust_key": "bb"},
+        ]}), encoding="utf-8")
+        result = self._bash(f'catalog=$(reseam_catalog "{cli}" "{metadata}") && cat "$catalog"')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        catalog = json.loads(result.stdout)
+        self.assertEqual({p["name"] for p in catalog["patches"]}, {"Theme", "GmsCore support"})
+
+    def test_selection_rejects_unknown_patch_or_option(self) -> None:
+        catalog = self.root / "catalog.json"
+        catalog.write_text(json.dumps({"patches": [
+            {"name": "Theme", "id": "theme", "options": [{"key": "darkColor"}]}
+        ]}), encoding="utf-8")
+        bad_patch = self._bash(f'args=(); reseam_selection_args "{catalog}" "\'Unknown\'" "" false "" args')
+        self.assertNotEqual(bad_patch.returncode, 0)
+        options = self.root / "options.json"
+        options.write_text(json.dumps({"patches": {
+            "Theme": {"options": {"unknownOption": "x"}}
+        }}), encoding="utf-8")
+        bad_option = self._bash(f'args=(); reseam_selection_args "{catalog}" "" "" false "{options}" args')
+        self.assertNotEqual(bad_option.returncode, 0)
+
+    def test_universal_apk_is_split_using_actual_abis(self) -> None:
+        result = self._bash(
+            f'publish_patched_apk "{self.universal}" fixture rvx-anddea all all app.youtube false'
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        names = sorted(p.name for p in self.build.glob("*.apk"))
+        self.assertEqual(names, [
+            "fixture-arm64-v8a-rvx-anddea.apk",
+            "fixture-armeabi-v7a-rvx-anddea.apk",
+            "fixture-x86_64-rvx-anddea.apk",
+        ])
+        for name in names:
+            abi = name.replace("fixture-", "").replace("-rvx-anddea.apk", "")
+            with zipfile.ZipFile(self.build / name) as apk:
+                native = [n for n in apk.namelist() if n.startswith("lib/") and n.endswith(".so")]
+                self.assertEqual({n.split("/")[1] for n in native}, {abi})
+        manifest = self.root / ".build-abi-manifests" / "fixture-rvx-anddea-all.abis"
+        self.assertTrue(manifest.is_file())
+
+    def test_explicit_armv7_maps_to_armeabi_v7a(self) -> None:
+        result = self._bash(
+            f'publish_patched_apk "{self.universal}" fixture rvx-anddea arm-v7a arm-v7a app.youtube false'
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.build / "fixture-armeabi-v7a-rvx-anddea.apk").is_file())
+        self.assertEqual(len(list(self.build.glob("*.apk"))), 1)
+
+
+    def test_both_builds_keep_both_requested_architectures(self) -> None:
+        arm64 = self._bash(
+            f'publish_patched_apk "{self.universal}" fixture rvx-anddea both arm64-v8a app.youtube false'
+        )
+        self.assertEqual(arm64.returncode, 0, arm64.stderr)
+        armv7 = self._bash(
+            f'publish_patched_apk "{self.universal}" fixture rvx-anddea both arm-v7a app.youtube false'
+        )
+        self.assertEqual(armv7.returncode, 0, armv7.stderr)
+        self.assertEqual(
+            sorted(p.name for p in self.build.glob("*.apk")),
+            ["fixture-arm64-v8a-rvx-anddea.apk", "fixture-armeabi-v7a-rvx-anddea.apk"],
+        )
+
+    def test_failed_split_does_not_publish_partial_apks(self) -> None:
+        self._tool(
+            "zipalign",
+            "#!/usr/bin/env bash\nset -euo pipefail\n"
+            "if [[ \"$1\" == -c ]]; then [[ -f \"${@: -1}\" ]]; exit; fi\n"
+            "if [[ \"$5\" == *x86_64* ]]; then exit 9; fi\n"
+            "cp \"$5\" \"$6\"\n",
+        )
+        result = self._bash(
+            f'publish_patched_apk "{self.universal}" fixture rvx-anddea all all app.youtube false'
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(self.build.glob("*.apk")), [])
+if __name__ == "__main__":
+    unittest.main()

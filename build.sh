@@ -84,18 +84,28 @@ for table_name in $(toml_get_table_names); do
 	if [ "$patcher" = reseam ]; then
 		cli_src=$(toml_get "$t" reseam-cli-source) || cli_src=$DEF_RESEAM_CLI_SRC
 		cli_ver=$(toml_get "$t" reseam-cli-version) || cli_ver=$DEF_RESEAM_CLI_VER
-		if ! PREBUILTS="$(get_reseam_prebuilts "$cli_src" "$cli_ver" "$patches_src" "$patches_ver")"; then
-			epr "Could not get Reseam CLI and bundle for '$table_name'"
+		reseam_bundles_json=$(jq -c --arg fallback "$patches_src" 'if has("reseam-bundles") then .["reseam-bundles"] else [$fallback] end' <<<"$t")
+		jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))' <<<"$reseam_bundles_json" >/dev/null ||
+			abort "reseam-bundles must be a non-empty array of owner/repository strings for '$table_name'"
+		reseam_index_url=$(toml_get "$t" reseam-index-url) || reseam_index_url=$(toml_get "$main_config_t" reseam-index-url) || reseam_index_url=""
+		if ! PREBUILTS="$(get_reseam_prebuilts "$cli_src" "$cli_ver" "$reseam_bundles_json" "$patches_ver" "$reseam_index_url")"; then
+			epr "Could not get Reseam CLI and bundle assets for '$table_name'"
 			continue
 		fi
-		read -r cli_jar cli_tag patches_jar patches_tag reseam_index_file reseam_trust_key <<<"$PREBUILTS"
+		read -r cli_jar cli_tag reseam_meta_file <<<"$PREBUILTS"
+		patches_jar=$(jq -r '.bundles[0].path' "$reseam_meta_file")
 		app_args[patches_src]=$patches_src
-		app_args[patches_tag]=$patches_tag
-		app_args[reseam_index_file]=$reseam_index_file
-		app_args[trust_key]=$reseam_trust_key
+		app_args[patches_tag]=$patches_ver
+		app_args[reseam_meta_file]=$reseam_meta_file
 		app_args[reseam_args]=$(jq -c '.["reseam-args"] // []' <<<"$t")
+		app_args[reseam_options_file]=$(toml_get "$t" reseam-options-file) || app_args[reseam_options_file]=""
 		jq -e '(.["reseam-args"] // []) | (type == "array" and all(.[]; type == "string"))' <<<"$t" >/dev/null ||
 			abort "reseam-args must be an array of strings for '$table_name'"
+		jq -e 'all(.[]; (split("=")[0]) as $flag | [ "--bundle", "--trust", "--output", "--output-dir", "--key", "--cert", "--keystore", "--keystore-password", "--split", "--abi" ] | index($flag) == null)' <<<"${app_args[reseam_args]}" >/dev/null ||
+			abort "reseam-args for '$table_name' must not override builder-managed bundle, trust, output, signing or ABI flags"
+		if [ -n "${app_args[reseam_options_file]}" ] && [ ! -f "${app_args[reseam_options_file]}" ]; then
+			abort "Reseam options file not found for '$table_name': ${app_args[reseam_options_file]}"
+		fi
 	else
 		cli_src=$(toml_get "$t" cli-source) || cli_src=$DEF_CLI_SRC
 		cli_ver=$(toml_get "$t" cli-version) || cli_ver=$DEF_CLI_VER
@@ -119,6 +129,7 @@ for table_name in $(toml_get_table_names); do
 	app_args[version]=$(toml_get "$t" version) || app_args[version]="auto"
 	app_args[app_name]=$(toml_get "$t" app-name) || app_args[app_name]=$table_name
 	app_args[patcher_args]=$(toml_get "$t" patcher-args) || app_args[patcher_args]=""
+	app_args[output_package_name]=$(toml_get "$t" output-package-name) || app_args[output_package_name]=""
 	app_args[table]=$table_name
 	app_args[build_mode]=$(toml_get "$t" build-mode) && {
 		if ! isoneof "${app_args[build_mode]}" both apk module; then
@@ -143,6 +154,7 @@ for table_name in $(toml_get_table_names); do
 	done
 	if [ -z "${app_args[dl_from]-}" ]; then abort "ERROR: no 'dlurl' option was set for '$table_name'. (${DL_SRCS[*]})"; fi
 	app_args[arch]=$(toml_get "$t" arch) || app_args[arch]="all"
+	app_args[arch_group]=${app_args[arch]}
 	if ! isoneof "${app_args[arch]}" "both" "all" "arm64-v8a" "arm-v7a" "x86_64" "x86"; then
 		abort "wrong arch '${app_args[arch]}' for '$table_name'"
 	fi
@@ -160,6 +172,7 @@ for table_name in $(toml_get_table_names); do
 		app_args[module_prop_name]="${module_prop_name_b}-arm64"
 		idx=$((idx + 1))
 		build_rv "$(declare -p app_args)" &
+		last_build_pid=$!
 		app_args[table]="$table_name (arm-v7a)"
 		app_args[arch]="arm-v7a"
 		app_args[module_prop_name]="${module_prop_name_b}-arm"
@@ -169,6 +182,7 @@ for table_name in $(toml_get_table_names); do
 		fi
 		idx=$((idx + 1))
 		build_rv "$(declare -p app_args)" &
+		last_build_pid=$!
 	else
 		if [ "${app_args[arch]}" = "arm64-v8a" ]; then
 			app_args[module_prop_name]="${app_args[module_prop_name]}-arm64"
@@ -177,9 +191,12 @@ for table_name in $(toml_get_table_names); do
 		fi
 		idx=$((idx + 1))
 		build_rv "$(declare -p app_args)" &
+		last_build_pid=$!
 	fi
 done
-wait
+if [ -n "${last_build_pid-}" ]; then
+	wait "$last_build_pid" || abort "One or more build workers failed."
+fi
 _clean_tmp
 if [ -z "$(ls -A1 "${BUILD_DIR}")" ]; then abort "All builds failed."; fi
 

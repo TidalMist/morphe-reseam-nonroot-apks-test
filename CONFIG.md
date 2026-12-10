@@ -61,23 +61,49 @@ riplib = true                                              # enables ripping x86
 
 ## Reseam patcher
 
-Use Reseam for patch repositories that publish signed `.reseam` bundles instead of legacy `.mpp` or `.rvp` files:
+A profile selects its patch engine with the patcher setting:
+- revanced-morphe uses the ReVanced/Morphe CLI and .rvp / .mpp patch bundle.
+- reseam uses the Reseam CLI and signed .reseam bundles.
+Both are independent, first-class patching paths. legacy remains accepted as an alias for revanced-morphe for older configs.
 
-```toml
-reseam-cli-source = "Reseam/reseam"
-reseam-cli-version = "latest"
+Example configuration:
 
-[Some-App]
-patcher = "reseam"
-patches-source = "owner/patches"
-patches-version = "dev"
-reseam-args = [
-  "--option", "GmsCore support.packageNameYouTube=app.example.youtube",
-  "--option", "GmsCore support.gmsCoreVendorGroupId=app.revanced",
-  "--enable", "Change version code",
-]
-```
+  reseam-cli-source = "Reseam/reseam"
+  reseam-cli-version = "latest"
 
-`reseam-args` is a TOML array of individual CLI arguments. Existing `included-patches` and `excluded-patches` options are also translated to Reseam's `--enable` and `--disable` arguments. The bundle signing key is read from the release's `patches.json` index and passed to Reseam as a trust key.
+  [Some-App]
+  patcher = "reseam"
+  patches-source = "owner/patches"
+  patches-version = "latest"
+  reseam-bundles = ["owner/patches", "another-owner/extra-patches"]
+  reseam-index-url = "https://example.org/patches.json"
+  reseam-options-file = "reseam-options.json"
+  reseam-args = ["--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube"]
 
-Reseam builds currently run on GNU/Linux x86_64 (the GitHub Actions `ubuntu-latest` runner). With `arch = "all"`, no ABI filter is passed, so all ABIs present in the downloaded or merged APK remain; selecting a specific ABI passes Reseam's `--abi` option and removes other ABI libraries. Reseam output is signed with this repository's existing `ks.jhc.pk8` and matching certificate, converted to DER for the CLI. Keep the same package name and signing key when publishing updates to an already-installed app.
+Each configured source contributes every .reseam asset in the selected release. Its patches.json supplies the bundle trust key; reseam-index-url can be used when the release does not contain that asset. The builder checks patch names and option keys against the combined bundle catalogs. Builder-managed arguments (--bundle, --trust, --output, --key, --cert, --abi) must not be supplied in reseam-args.
+
+The optional options file has this shape:
+
+  {
+    "patches": {
+      "Theme": {
+        "enabled": true,
+        "options": {
+          "darkThemeColor": "#FF000000"
+        }
+      },
+      "GmsCore support": {
+        "options": {
+          "packageNameYouTube": "app.rvx.android.youtube"
+        }
+      }
+    }
+  }
+
+Unknown patch names or option keys stop the build instead of being silently ignored. Existing included-patches, excluded-patches, exclusive-patches, and reseam-args remain supported.
+
+Reseam requires the Linux x86_64 CLI. Termux on ARM devices cannot execute it; use GitHub Actions on ubuntu-latest for Reseam profiles. ReVanced/Morphe requires Android SDK Build Tools available through ANDROID_HOME or ANDROID_SDK_ROOT.
+
+With arch = "all", the selected patcher runs once to produce a universal APK. A shared post-processing stage discovers the native ABIs actually present and creates one signed, aligned APK per ABI. For an explicit architecture, Reseam receives its matching --abi value and the post-processing stage verifies that only that ABI remains. arch = "both" continues to run separate arm64-v8a and arm-v7a builds. The universal intermediate is not published.
+
+Every final APK is checked for ZIP integrity, package identity, ABI contents, 16 KiB native-library alignment, and signature. The existing ks.jhc.pk8 and ks.jhc.x509.pem signing identity is retained. Use output-package-name in a profile if the patched package identity differs from the patcher's known default.

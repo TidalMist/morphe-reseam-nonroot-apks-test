@@ -1,0 +1,29 @@
+name: Build validation
+
+on:
+  push:
+    branches:
+      - jhc-sync-reseam
+  pull_request:
+    branches:
+      - jhc-sync-reseam
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: "21"
+      - name: Bash syntax
+        run: bash -n build.sh utils.sh build-termux.sh lib/reseam.sh lib/apk.sh
+      - name: Python tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Whitespace validation
+        run: git diff --check

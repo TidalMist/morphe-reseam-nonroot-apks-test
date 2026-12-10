@@ -1,75 +1,56 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-set -e
-
-pr() { echo -e "\033[0;32m[+] ${1}\033[0m"; }
+pr() { echo -e "\\033[0;32m[+] $1\\033[0m"; }
+epr() { echo -e "\\033[0;31m[-] $1\\033[0m" >&2; }
 ask() {
-	local y
+	local answer
 	for ((n = 0; n < 3; n++)); do
 		pr "$1"
-		if read -r y; then
-			if [ "$y" = y ]; then
-				return 0
-			elif [ "$y" = n ]; then
-				return 1
-			fi
+		if read -r answer; then
+			case "$answer" in y|Y) return 0 ;; n|N) return 1 ;; esac
 		fi
-		pr "Asking again..."
+		pr "Please answer y or n."
 	done
 	return 1
 }
-
-if [ ! -f ~/.rvmm_"$(date '+%Y%m')" ]; then
-	pr "Setting up environment..."
-	yes "" | pkg update -y && pkg install -y openssl git wget jq openjdk-17 zip
-	: >~/.rvmm_"$(date '+%Y%m')"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd "$SCRIPT_DIR"
+if [ ! -f build.sh ] || [ ! -f utils.sh ]; then
+	epr "Run build-termux.sh from a checked-out project containing build.sh and utils.sh."
+	exit 1
 fi
-
-if [ -f build.sh ]; then cd ..; fi
-if [ -d revanced-magisk-module ]; then
-	pr "Checking for revanced-magisk-module updates"
-	git -C revanced-magisk-module fetch
-	if git -C revanced-magisk-module status | grep -q 'is behind'; then
-		pr "revanced-magisk-module already is not synced with upstream."
-		pr "Cloning revanced-magisk-module. config.toml will be preserved."
-		cp -f revanced-magisk-module/config.toml .
-		rm -rf revanced-magisk-module
-		git clone https://github.com/j-hc/revanced-magisk-module --recurse --depth 1
-		mv -f config.toml revanced-magisk-module/config.toml
-	fi
-else
-	pr "Cloning revanced-magisk-module."
-	git clone https://github.com/j-hc/revanced-magisk-module --recurse --depth 1
-	sed -i '/^enabled.*/d; /^\[.*\]/a enabled = false' revanced-magisk-module/config.toml
+if ! command -v pkg >/dev/null 2>&1; then
+	epr "Termux package manager 'pkg' was not found."
+	exit 1
 fi
-cd revanced-magisk-module
-chmod +x build.sh build-termux.sh
-
-if ask "Do you want to open the config.toml for customizations? [y/n]"; then
+if [ ! -f "$HOME/.rvmm_$(date '+%Y%m')" ]; then
+	pr "Installing required Termux packages (without updating or replacing this repository)."
+	pkg update -y
+	pkg install -y openssl git wget curl jq openjdk-17 zip unzip coreutils findutils
+	: >"$HOME/.rvmm_$(date '+%Y%m')"
+fi
+if grep -Eq '^[[:space:]]*patcher[[:space:]]*=[[:space:]]*"reseam"' config.toml && [ "$(uname -m)" != x86_64 ]; then
+	pr "This device cannot run the Linux x86_64 Reseam CLI. Disable Reseam profiles or run them in GitHub Actions on ubuntu-latest."
+fi
+if [ -z "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ]; then
+	pr "ANDROID_HOME/ANDROID_SDK_ROOT is not set. APK publication requires Android Build Tools (aapt2, zipalign, apksigner)."
+fi
+chmod +x build.sh
+if ask "Open config.toml for customizations? [y/n]"; then
+	command -v nano >/dev/null 2>&1 || pkg install -y nano
 	nano config.toml
 fi
-if ! ask "Setup is done. Do you want to start building? [y/n]"; then
-	exit 0
-fi
+if ! ask "Start building from this checkout? [y/n]"; then exit 0; fi
 ./build.sh
-
-cd build
-pr "Ask for storage permission"
-until
-	yes | termux-setup-storage >/dev/null 2>&1
-	ls /sdcard >/dev/null 2>&1
-do
-	sleep 1
-done
-
-PWD=$(pwd)
-mkdir -p ~/storage/downloads/revanced-magisk-module
-for op in *; do
-	[ "$op" = "*" ] && continue
-	mv -f "${PWD}/${op}" ~/storage/downloads/revanced-magisk-module/"${op}"
-done
-
-pr "Outputs are available in /sdcard/Download/revanced-magisk-module folder"
-am start -a android.intent.action.VIEW -d file:///sdcard/Download/revanced-magisk-module -t resource/folder
-sleep 2
-am start -a android.intent.action.VIEW -d file:///sdcard/Download/revanced-magisk-module -t resource/folder
+if [ ! -d build ] || [ -z "$(find build -maxdepth 1 -type f -print -quit)" ]; then
+	epr "No build outputs were produced."
+	exit 1
+fi
+pr "Requesting shared-storage permission."
+termux-setup-storage
+until [ -d "$HOME/storage/downloads" ]; do sleep 1; done
+destination="$HOME/storage/downloads/morphe-reseam-nonroot-apks"
+mkdir -p "$destination"
+find build -maxdepth 1 -type f -exec cp -f -- {} "$destination/" \;
+pr "Build outputs copied to /sdcard/Download/morphe-reseam-nonroot-apks."
