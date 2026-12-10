@@ -11,6 +11,18 @@ on:
         required: false
         default: true
 
+  push:
+    branches:
+      - jhc-sync-reseam
+    paths:
+      - 'build.sh'
+      - 'utils.sh'
+      - 'build-termux.sh'
+      - 'lib/**'
+      - 'config.toml'
+      - 'config.json'
+      - 'profiles/**'
+
   workflow_dispatch:
     inputs:
       release_channel:
