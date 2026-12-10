@@ -353,8 +353,6 @@ req() {
 
 # APKMirror may challenge GitHub-hosted runners. Use FlareSolverr only after a
 # normal request fails; keep the rest of the download pipeline unchanged.
-APKMIRROR_COOKIE_HEADER=""
-APKMIRROR_USER_AGENT=""
 
 _apkmirror_flaresolverr_get() {
 	local url=$1 endpoint response status html cookies user_agent
@@ -379,19 +377,24 @@ _apkmirror_flaresolverr_get() {
 		epr "FlareSolverr returned an empty response for: $url"
 		return 1
 	fi
-	APKMIRROR_COOKIE_HEADER=$(jq -r '[.solution.cookies[]? | "\(.name)=\(.value)"] | join("; ")' <<<"$response")
-	APKMIRROR_USER_AGENT=$(jq -r '.solution.userAgent // empty' <<<"$response")
+	local session_dir=${TEMP_DIR:-/tmp}
+	mkdir -p "$session_dir"
+	jq -r '[.solution.cookies[]? | "\(.name)=\(.value)"] | join("; ")' <<<"$response" > "$session_dir/apkmirror-cookies.txt"
+	jq -r '.solution.userAgent // empty' <<<"$response" > "$session_dir/apkmirror-user-agent.txt"
 	APKMIRROR_RESPONSE=$html
 }
 
 apkmirror_req() {
-	local url=$1 output=$2 response tmp
-	if [ -n "$APKMIRROR_COOKIE_HEADER" ]; then
+	local url=$1 output=$2 response tmp cookie_header="" user_agent=""
+	local session_dir=${TEMP_DIR:-/tmp}
+	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
+	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
+	if [ -n "$cookie_header" ]; then
 		response=$(_req "$url" - \
-			-H "User-Agent: ${APKMIRROR_USER_AGENT:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
+			-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
 			-H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
 			-H "Accept-Language: en-US,en;q=0.9" \
-			-H "Cookie: $APKMIRROR_COOKIE_HEADER") || response=""
+			-H "Cookie: $cookie_header") || response=""
 	else
 		response=$(req "$url" -) || response=""
 	fi
@@ -413,11 +416,14 @@ apkmirror_req() {
 }
 
 apkmirror_download() {
-	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
-	if [ -n "$APKMIRROR_COOKIE_HEADER" ]; then
+	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/} cookie_header="" user_agent=""
+	local session_dir=${TEMP_DIR:-/tmp}
+	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
+	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
+	if [ -n "$cookie_header" ]; then
 		_req "$url" "$output" \
-			-H "User-Agent: ${APKMIRROR_USER_AGENT:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
-			-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $APKMIRROR_COOKIE_HEADER"
+			-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
+			-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header"
 	else
 		req "$url" "$output"
 	fi
