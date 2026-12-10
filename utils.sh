@@ -379,7 +379,7 @@ _apkmirror_flaresolverr_get() {
 	fi
 	local session_dir=${TEMP_DIR:-/tmp}
 	mkdir -p "$session_dir"
-	jq -r '[.solution.cookies[]? | "\(.name)=\(.value)"] | join("; ")' <<<"$response" > "$session_dir/apkmirror-cookies.txt"
+	jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response" > "$session_dir/apkmirror-cookies.txt"
 	jq -r '.solution.userAgent // empty' <<<"$response" > "$session_dir/apkmirror-user-agent.txt"
 	APKMIRROR_RESPONSE=$html
 }
@@ -420,6 +420,10 @@ apkmirror_download() {
 	local session_dir=${TEMP_DIR:-/tmp}
 	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
 	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
+	case "$url" in
+		https://apkmirror.com/*|https://*.apkmirror.com/*) ;;
+		*) cookie_header=""; user_agent="" ;;
+	esac
 	if [ -n "$cookie_header" ]; then
 		_req "$url" "$output" \
 			-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
