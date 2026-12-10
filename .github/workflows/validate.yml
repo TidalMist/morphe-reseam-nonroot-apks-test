@@ -22,7 +22,10 @@ jobs:
           distribution: zulu
           java-version: "21"
       - name: Bash syntax
-        run: bash -n build.sh utils.sh build-termux.sh lib/patch-format.sh lib/reseam.sh lib/apk.sh
+        run: |
+          for script in build.sh utils.sh build-termux.sh lib/*.sh; do
+            bash -n "$script"
+          done
       - name: Python tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Whitespace validation
