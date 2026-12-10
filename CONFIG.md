@@ -17,13 +17,13 @@ parallel-jobs = 1                    # amount of cores to use for parallel patch
 compression-level = 9                # module zip compression level
 remove-rv-integrations-checks = true # remove checks from the revanced integrations
 
-patches-source = "revanced/revanced-patches" # where to fetch patches bundle from. default: "revanced/revanced-patches"
-cli-source = "j-hc/revanced-cli"             # where to fetch cli from. default: "j-hc/revanced-cli"
+patches-source = "ReVanced/revanced-patches" # GitHub repository used to resolve patch release assets.
+# ReVanced CLI default: "ReVanced/revanced-cli". Per-profile cli-source overrides it.
 # options like cli-source can also set per app
-rv-brand = "ReVanced Extended" # rebrand from 'ReVanced' to something different. default: "ReVanced"
+rv-brand = "ReVanced" # output brand. default: "ReVanced"
 
-patches-version = "v2.160.0" # 'latest', 'dev', or a version number. default: "latest"
-cli-version = "v5.0.0"       # 'latest', 'dev', or a version number. default: "latest"
+patches-version = "latest" # 'latest', 'dev', or an exact release tag. default: "latest"
+cli-version = "latest"       # 'latest', 'dev', or an exact release tag. default: "latest"
 
 [Some-App]
 app-name = "SomeApp" # if set, release name becomes SomeApp instead of Some-App. default is same as table name, which is 'Some-App' here.
@@ -55,7 +55,7 @@ uptodown-dlurl = "https://spotify.en.uptodown.com/android"
 module-prop-name = "some-app-magisk"                       # magisk module prop name.
 dpi = "360-480dpi"                               # used to select apk variant from apkmirror. default: nodpi
 arch = "arm64-v8a"                                         # 'arm64-v8a', 'arm-v7a', 'all', 'both'. 'both' downloads both arm64-v8a and arm-v7a. default: all
-riplib = true                                              # enables ripping x86 and x86_64 libs from apks with j-hc revanced cli. default: true
+riplib = true                                              # controls ABI filtering in the ReVanced/Morphe build path. default: true
 
 ```
 
@@ -64,12 +64,16 @@ riplib = true                                              # enables ripping x86
 The builder detects the patch engine from the file extension of the patch bundle attached to the selected GitHub Release. You do not need a `patcher` setting in app profiles.
 
 - `.reseam` selects the Reseam CLI and signed Reseam bundle workflow.
-- `.rvp` selects the ReVanced/Morphe patching workflow with a ReVanced-compatible CLI.
-- `.mpp` selects the ReVanced/Morphe patching workflow with the Morphe CLI by default.
+- `.rvp` selects the ReVanced CLI workflow (default CLI source: `ReVanced/revanced-cli`).
+- `.mpp` selects the Morphe CLI workflow (default CLI source: `MorpheApp/morphe-cli`, which redirects to the current Morphe desktop repository).
+
+The bundle format is read from the actual assets in the selected release. Repository names do not determine the patch engine. Extra non-bundle assets such as `patches.json` are ignored; multiple assets of the same bundle format are accepted for Reseam, while mixed or ambiguous ReVanced/Morphe bundles are rejected. An explicit per-profile `cli-source` overrides the default CLI source.
 
 The ReVanced and Morphe patching workflows remain separate from Reseam. ReVanced/Morphe share the existing CLI-based build and post-processing path; the selected bundle format determines the default CLI source. An explicit per-profile `cli-source` still takes precedence.
 
-The optional `patcher` key is retained only as a compatibility assertion for existing custom configs. If present, it must agree with the detected release format. It is not required in normal profiles. Unknown formats, mixed formats across `reseam-bundles`, or ambiguous release assets stop the profile instead of choosing an arbitrary file.
+**Current ReVanced source note:** the default `ReVanced/revanced-patches` GitHub repository is currently unavailable to the GitHub API (HTTP 451). The GitLab mirror is source code, not a drop-in GitHub Release containing an `.rvp` asset. The official ReVanced API exposes a direct `.rvp` download, but this builder does not yet support direct bundle URLs; the normal ReVanced profiles therefore remain blocked until a supported bundle source is configured.
+
+The optional `patcher` key is retained only as a compatibility assertion for custom configs: use `revanced-morphe` for `.rvp`/`.mpp` or `reseam` for `.reseam`. It is not required in normal profiles. Unknown formats, mixed formats across `reseam-bundles`, or ambiguous release assets stop the build instead of choosing an arbitrary file. If an enabled profile cannot download its CLI or patch bundles, the build also stops rather than publishing an incomplete set.
 
 Reseam settings:
 
