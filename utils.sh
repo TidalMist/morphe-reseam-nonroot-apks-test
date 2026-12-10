@@ -964,7 +964,7 @@ build_rv() {
 	if isoneof "$version_mode" "auto" "experimental"; then
 		if ! version=$(get_patch_last_supported_ver "$list_patches" "$pkg_name" "${args[included_patches]}" "$is_experimental"); then
 			epr "get_patch_last_supported_ver failed '$list_patches'"
-			return
+			return 1
 		elif [ -z "$version" ]; then get_latest_ver="true"; fi
 	elif [ "$version_mode" = "latest" ]; then
 		get_latest_ver="true"
