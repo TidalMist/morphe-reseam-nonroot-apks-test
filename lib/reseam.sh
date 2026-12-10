@@ -2,12 +2,7 @@
 # Reseam release, bundle-catalog and selection helpers.
 
 reseam_release_json() {
-	local source=$1 version=$2 url="https://api.github.com/repos/$1/releases"
-	case "$version" in
-		dev) gh_req "$url" - | jq -e '.[0]' ;;
-		latest) gh_req "$url/latest" - ;;
-		*) gh_req "$url/tags/${version#v}" - ;;
-	esac
+	patch_release_json "$1" "$2"
 }
 
 get_reseam_prebuilts() {
