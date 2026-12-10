@@ -214,7 +214,7 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
             "#!/usr/bin/env bash\nset -euo pipefail\n"
             "if [[ \"$1\" == bundle && \"$2\" == list ]]; then\n"
             "  case \"$3\" in first.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"darkColor\"}]}]}';;\n"
-            "    second.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"darkColor\"}]},{\"id\":\"gms\",\"name\":\"GmsCore support\",\"options\":[{\"key\":\"packageNameYouTube\"}]}]}';;\n"
+            "    second.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"darkColor\"}]},{\"id\":\"gms\",\"name\":\"GmsCore support\",\"options\":[{\"key\":\"packageNameYouTube\"}]},{\"id\":\"other.hideAds\",\"name\":\"Hide ads\"}]}';;\n"
             "  esac\nelse exit 2; fi\n",
             encoding="utf-8",
         )
@@ -227,8 +227,9 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
         result = self._bash(f'catalog=$(reseam_catalog "{cli}" "{metadata}") && cat "$catalog"')
         self.assertEqual(result.returncode, 0, result.stderr)
         catalog = json.loads(result.stdout)
-        self.assertEqual({p["name"] for p in catalog["patches"]}, {"Theme", "GmsCore support"})
-        self.assertEqual(len(catalog["patches"]), 2)
+        self.assertEqual({p["name"] for p in catalog["patches"]}, {"Theme", "GmsCore support", "Hide ads"})
+        self.assertEqual({p["id"] for p in catalog["patches"]}, {"theme", "gms", "other.hideAds"})
+        self.assertEqual(len(catalog["patches"]), 3)
 
     def test_multiple_bundle_catalog_rejects_conflicting_duplicate(self) -> None:
         cli = self.root / "fake-reseam"
