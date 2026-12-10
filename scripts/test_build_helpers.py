@@ -145,6 +145,27 @@ list_args() {{ tr -d '\\t\\r' <<<"$1" | tr -s ' ' | sed 's/" "/"\\n"/g' | sed 's
         self.assertEqual(result.returncode, 0, result.stderr)
         catalog = json.loads(result.stdout)
         self.assertEqual({p["name"] for p in catalog["patches"]}, {"Theme", "GmsCore support"})
+        self.assertEqual(len(catalog["patches"]), 2)
+
+    def test_multiple_bundle_catalog_rejects_conflicting_duplicate(self) -> None:
+        cli = self.root / "fake-reseam"
+        cli.write_text(
+            "#!/usr/bin/env bash\\nset -euo pipefail\\n"
+            "if [[ \"$1\" == bundle && \"$2\" == list ]]; then\\n"
+            "  case \"$3\" in first.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"darkColor\"}]}]}';;\\n"
+            "    second.reseam) echo '{\"patches\":[{\"id\":\"theme\",\"name\":\"Theme\",\"options\":[{\"key\":\"lightColor\"}]}]}';;\\n"
+            "  esac\\nelse exit 2; fi\\n",
+            encoding="utf-8",
+        )
+        cli.chmod(0o755)
+        metadata = self.root / "meta.json"
+        metadata.write_text(json.dumps({"bundles": [
+            {"path": "first.reseam", "trust_key": "aa"},
+            {"path": "second.reseam", "trust_key": "bb"},
+        ]}), encoding="utf-8")
+        result = self._bash(f'catalog=$(reseam_catalog "{cli}" "{metadata}")')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("conflicting definitions", result.stderr)
 
     def test_selection_rejects_unknown_patch_or_option(self) -> None:
         catalog = self.root / "catalog.json"
