@@ -802,10 +802,10 @@ apkmirror_search() {
 	local resp="$1" dpi="$2" arch="$3" apk_bundle="$4"
 	python3 "${CWD}/scripts/apkmirror_variants.py" "$dpi" "$arch" "$apk_bundle" <<<"$resp"
 }
-# Accept both legacy `Signer #N` and modern `Signer (minSdkVersion=...)` output.
-# Android 13+ YouTube uses the rotated v3.1 certificate, pinned separately in sig.txt.
+# Match J-HC's signer-line filter while accepting legacy and modern apksigner formats.
+# Do not treat "Source Stamp Signer" as the APK signing certificate.
 _apksigner_output_certificate_sha256() {
-	awk '/certificate SHA-256 digest:/ {
+	awk '$1 == "Signer" && /certificate SHA-256 digest:/ {
 		if (length($NF) == 64 && $NF ~ /^[[:xdigit:]]+$/) value = tolower($NF)
 	} END { if (value != "") print value }' <<<"$1"
 }
