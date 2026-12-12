@@ -402,7 +402,7 @@ _validate_download_file() {
 	esac
 }
 
-_req() {
+_req() (
 	local ip="$1" op="$2"
 	shift 2
 	local dlp lock_fd
@@ -432,7 +432,7 @@ _req() {
 		fi
 		mv -f "$dlp" "$op" || { rm -f "$dlp"; return 1; }
 	fi
-}
+)
 req() {
 	_req "$1" "$2" \
 		-H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
