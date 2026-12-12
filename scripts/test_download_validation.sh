@@ -71,6 +71,15 @@ printf 'truncated zip' >"$TEMP_DIR/cached.apk"
 _req "file://$WORK/valid.apk" "$TEMP_DIR/cached.apk"
 cmp -s "$WORK/valid.apk" "$TEMP_DIR/cached.apk"
 _validate_download_file "$TEMP_DIR/cached.apk" "$TEMP_DIR/cached.apk"
+
+# GitHub release assets use the published SHA-256 digest when one is available.
+make_zip "$WORK/other" "other.apk" "different valid APK"
+expected_sha=$(sha256sum "$WORK/valid.apk" | awk '{print $1}')
+cp "$WORK/other.apk" "$TEMP_DIR/digest.apk"
+GH_HEADER="X-Test: true"
+gh_dl "$TEMP_DIR/digest.apk" "file://$WORK/valid.apk" "sha256:$expected_sha"
+cmp -s "$WORK/valid.apk" "$TEMP_DIR/digest.apk"
+
 if find "$TEMP_DIR" -name '*.part.*' -print -quit | grep -q .; then
   echo "Temporary download file was left behind" >&2
   exit 1
