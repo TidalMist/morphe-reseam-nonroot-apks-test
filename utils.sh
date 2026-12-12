@@ -1349,6 +1349,17 @@ build_rv() {
 	local version_f=${version// /}
 	version_f=${version_f#v}
 	local stock_apk="${TEMP_DIR}/${pkg_name}-${version_f}-${arch_f}.apk"
+	if [ -e "$stock_apk" ] && ! _validate_download_file "$stock_apk" "$stock_apk"; then
+		wpr "Cached stock APK is damaged; removing it: $stock_apk"
+		rm -f "$stock_apk"
+	fi
+	if [ -e "${stock_apk}.apkm" ] && ! _validate_apkm_bundle "${stock_apk}.apkm"; then
+		wpr "Cached stock APKM is damaged; removing it: ${stock_apk}.apkm"
+		rm -f "${stock_apk}.apkm"
+	fi
+	if [ ! -f "$stock_apk" ] && [ -s "${stock_apk}.apkm" ]; then
+		merge_splits "${stock_apk}.apkm" "$stock_apk" || return 1
+	fi
 	if [ ! -f "$stock_apk" ]; then
 		for dl_p in "${DL_SRCS[@]}"; do
 			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
@@ -2305,6 +2316,17 @@ build_reseam() {
 	local version_f=${version// /}
 	version_f=${version_f#v}
 	local stock_apk="${TEMP_DIR}/${pkg_name}-${version_f}-${arch_f}.apk"
+	if [ -e "$stock_apk" ] && ! _validate_download_file "$stock_apk" "$stock_apk"; then
+		wpr "Cached stock APK is damaged; removing it: $stock_apk"
+		rm -f "$stock_apk"
+	fi
+	if [ -e "${stock_apk}.apkm" ] && ! _validate_apkm_bundle "${stock_apk}.apkm"; then
+		wpr "Cached stock APKM is damaged; removing it: ${stock_apk}.apkm"
+		rm -f "${stock_apk}.apkm"
+	fi
+	if [ ! -f "$stock_apk" ] && [ -s "${stock_apk}.apkm" ]; then
+		merge_splits "${stock_apk}.apkm" "$stock_apk" || return 1
+	fi
 	if [ ! -f "$stock_apk" ]; then
 		for dl_p in "${DL_SRCS[@]}"; do
 			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
