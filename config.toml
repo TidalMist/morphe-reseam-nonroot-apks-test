@@ -4,8 +4,9 @@ parallel-jobs = 1
 reseam-cli-source = "Reseam/reseam"
 reseam-cli-version = "latest"
 
-[MaterialYou-rvx-anddea]
-app-name = "og-material-you"
+[YouTube-RVX-Anddea]
+enabled = false
+app-name = "youtube"
 patches-source = "anddea/revanced-patches"
 patches-version = "dev"
 reseam-args = [
@@ -18,8 +19,8 @@ included-patches = "'Change version code'"
 excluded-patches = ""
 remove-rv-integrations-checks = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-[Darker-MaterialYou-rvx-anddea]
-app-name = "da-rker-matterialyou"
+[YouTube-Darker-MaterialYou-RVX-Anddea]
+app-name = "youtube-darker-materialyou"
 patches-source = "anddea/revanced-patches"
 patches-version = "dev"
 reseam-args = [
@@ -35,8 +36,9 @@ included-patches = "'Change version code'"
 excluded-patches = ""
 remove-rv-integrations-checks = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-[MaterialYou-morphe]
-app-name = "materiiaalyou"
+[YouTube-Morphe]
+enabled = false
+app-name = "youtube"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
@@ -45,8 +47,8 @@ rv-brand = "morphe"
 included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-[Darker-MaterialYou-morphe]
-app-name = "d-arker-materiiiaalyou"
+[YouTube-Darker-MaterialYou-Morphe]
+app-name = "youtube-darker-materialyou"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
