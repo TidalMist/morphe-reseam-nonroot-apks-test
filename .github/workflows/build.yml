@@ -53,7 +53,7 @@ jobs:
       # Reuse downloaded stock APKs, patch bundles, CLIs, Reseam assets and cmpr
       # between runs. A unique key lets each successful run update the cache.
       - name: Restore build downloads cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             temp
