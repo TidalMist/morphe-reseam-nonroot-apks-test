@@ -833,6 +833,37 @@ apkmirror_search() {
 	fi
 	return 1
 }
+# Select the correct APKMirror download page for the requested artifact.
+# APK uses forcebaseapk; APKM uses the normal split-bundle button.
+apkmirror_download_button() {
+	local page_html=$1 artifact_type=$2 href
+	while IFS= read -r href; do
+		[ -n "$href" ] || continue
+		case "$artifact_type:$href" in
+			APK:*forcebaseapk*) printf '%s\\n' "$href"; return 0 ;;
+			BUNDLE:*!* ) ;;
+			BUNDLE:*) [[ "$href" == *forcebaseapk* ]] || { printf '%s\\n' "$href"; return 0; } ;;
+			DIRECT:*) printf '%s\\n' "$href"; return 0 ;;
+		esac
+	done < <(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.downloadButton")
+	# Older APKMirror pages may not expose the newer downloadButton class.
+	if [ "$artifact_type" = "DIRECT" ]; then
+		printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1
+		return ${PIPESTATUS[0]}
+	fi
+	return 1
+}
+
+apkmirror_final_download_url() {
+	local page_html=$1 href
+	href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a#download-link" | head -1)
+	if [ -z "$href" ]; then
+		href=$(grep -oP 'id="download-link"[^>]*href="\\K[^"]+' <<<"$page_html" | head -1)
+	fi
+	[ -n "$href" ] || return 1
+	printf '%s\\n' "${href//&amp;/&}"
+}
+
 dl_apkmirror() {
 	local url=$1 version=${2// /-} output=$3 arch=$4 dpi=$5 is_bundle=false
 
@@ -856,8 +887,10 @@ dl_apkmirror() {
 		for type in APK BUNDLE; do
 			candidate_url=$(apkmirror_search "$resp" "$dpi" "$arch" "$type") || continue
 			candidate_resp=$(apkmirror_req "$candidate_url" -) || continue
-			download_referer=$(echo "$candidate_resp" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn") || continue
-			candidate_download=$(apkmirror_req "$download_referer" - | $HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]") || continue
+			# Do not confuse the generic page button with the base-APK/APKM choice.
+			download_referer=$(apkmirror_download_button "$candidate_resp" "$type") || continue
+			candidate_page=$(apkmirror_req "$download_referer" -) || continue
+			candidate_download=$(apkmirror_final_download_url "$candidate_page") || continue
 			if [ "$type" = "APK" ]; then
 				rm -f "$output" "${output}.apkm"
 				if apkmirror_download "$candidate_download" "$output" "$download_referer" &&
@@ -883,9 +916,10 @@ dl_apkmirror() {
 	fi
 	# Older APKMirror pages may expose a direct download button without a
 	# variant table. Preserve that path, but require a verifiable APK signature.
-	url=$(echo "$resp" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn") || return 1
-	local download_referer=$url
-	url=$(apkmirror_req "$url" - | $HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]") || return 1
+	local download_referer candidate_page
+	download_referer=$(apkmirror_download_button "$resp" "DIRECT") || return 1
+	candidate_page=$(apkmirror_req "$download_referer" -) || return 1
+	url=$(apkmirror_final_download_url "$candidate_page") || return 1
 	apkmirror_download "$url" "$output" "$download_referer" || return 1
 	if ! _is_zip_archive "$output" ||
 		! java -jar "$APKSIGNER" verify --print-certs "$output" >/dev/null 2>&1; then
