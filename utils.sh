@@ -802,6 +802,12 @@ apkmirror_search() {
 	local resp="$1" dpi="$2" arch="$3" apk_bundle="$4"
 	python3 "${CWD}/scripts/apkmirror_variants.py" "$dpi" "$arch" "$apk_bundle" <<<"$resp"
 }
+_apksigner_output_has_certificate() {
+	awk '/Signer #[0-9]+ certificate SHA-256 digest:/ {
+		if (length($NF) == 64 && $NF ~ /^[[:xdigit:]]+$/) found = 1
+	} END { exit !found }' <<<"$1"
+}
+
 # Select the correct APKMirror download page for the requested artifact.
 # APK uses forcebaseapk; APKM uses the normal split-bundle button.
 # APKMirror may list an APK variant while explicitly disabling direct downloads.
@@ -894,12 +900,13 @@ dl_apkmirror() {
 				if apkmirror_download "$candidate_download" "$output" "$download_referer" &&
 					_is_zip_archive "$output"; then
 					local verify_output
-					if verify_output=$(java -jar "$APKSIGNER" verify --verbose --print-certs "$output" 2>&1); then
-						_write_download_digest "$output"
-						return 0
-					fi
-					epr "APKMirror APK failed apksigner verification; trying BUNDLE. File: $(file -b "$output" 2>/dev/null || echo unknown); ZIP entries: $(unzip -Z1 "$output" 2>/dev/null | head -5 | tr '\n' ' ')"
-					epr "apksigner: $(tr '\n' ' ' <<<"$verify_output" | cut -c1-700)"
+				verify_output=$(java -jar "$APKSIGNER" verify --verbose --print-certs "$output" 2>&1) || :
+				if _apksigner_output_has_certificate "$verify_output"; then
+					_write_download_digest "$output"
+					return 0
+				fi
+				epr "APKMirror APK has no extractable signer certificate; trying BUNDLE. File: $(file -b "$output" 2>/dev/null || echo unknown); ZIP entries: $(unzip -Z1 "$output" 2>/dev/null | head -5 | tr '\n' ' ')"
+				epr "apksigner: $(tr '\n' ' ' <<<"$verify_output" | cut -c1-700)"
 				else
 					epr "APKMirror standalone download is not a valid ZIP/APK; trying BUNDLE."
 				fi
@@ -926,9 +933,10 @@ dl_apkmirror() {
 	candidate_page=$(apkmirror_req "$download_referer" -) || return 1
 	url=$(apkmirror_final_download_url "$candidate_page") || return 1
 	apkmirror_download "$url" "$output" "$download_referer" || return 1
-	if ! _is_zip_archive "$output" ||
-		! java -jar "$APKSIGNER" verify --print-certs "$output" >/dev/null 2>&1; then
-		epr "APKMirror direct download is not a valid signed APK."
+	local verify_output
+	verify_output=$(java -jar "$APKSIGNER" verify --print-certs "$output" 2>&1) || verify_output=""
+	if ! _is_zip_archive "$output" || ! _apksigner_output_has_certificate "$verify_output"; then
+		epr "APKMirror direct download is not a valid signed APK with an extractable certificate."
 		rm -f "$output" "${output}.sha256"
 		return 1
 	fi

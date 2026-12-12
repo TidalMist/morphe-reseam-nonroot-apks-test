@@ -10,6 +10,18 @@ TEMP_DIR="$WORK/cache"
 mkdir -p "$TEMP_DIR"
 trap 'rm -rf "$WORK"' EXIT
 
+# apksigner must emit a real SHA-256 signer certificate, not merely exit zero.
+valid_apksigner_output='Verifies
+Signer #1 certificate SHA-256 digest: 3d7a1223019aa39d9ea0e3436ab7c0896bfb4fb679f4de5fe7c23f326c8f994e'
+if ! _apksigner_output_has_certificate "$valid_apksigner_output"; then
+  echo "Valid apksigner certificate output was not recognized" >&2
+  exit 1
+fi
+if _apksigner_output_has_certificate 'Verifies'; then
+  echo "apksigner output without a certificate was accepted" >&2
+  exit 1
+fi
+
 # APKMirror can list a standalone APK while explicitly disabling its download.
 # In that case the downloader must skip APK and continue to the available BUNDLE.
 if ! apkmirror_apk_download_blocked '<p>cannot offer a direct APK download for this app right now</p>'; then
