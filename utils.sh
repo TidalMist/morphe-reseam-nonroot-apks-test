@@ -218,6 +218,7 @@ get_prebuilts() {
 					rm -f "$staged_file"
 					return 1
 				}
+				_write_download_digest "$file" || return 1
 				rm -rf "${file}-zip"
 			fi
 		else
@@ -574,7 +575,7 @@ apkmirror_download() {
 	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok
 	(
 		flock 9 || exit 1
-		if [ -s "$output" ] && _is_zip_archive "$output"; then exit 0; fi
+		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
 		for attempt in 1 2; do
 			cookie_header=""
 			user_agent=""
@@ -766,6 +767,8 @@ merge_splits() {
 		dlurl=$(jq -er '.browser_download_url' <<<"$asset") || return 1
 		digest=$(jq -r '.digest // empty' <<<"$asset")
 		gh_dl "$TEMP_DIR/apkeditor.jar" "$dlurl" "$digest" >/dev/null || return 1
+	else
+		_write_download_digest "$TEMP_DIR/apkeditor.jar" || return 1
 	fi
 	if ! OP=$(java -jar "$TEMP_DIR/apkeditor.jar" merge -i "$bundle" -o "${output}-unsigned" -clean-meta -f 2>&1); then
 		epr "APKEditor error: $OP"
@@ -832,8 +835,8 @@ apkmirror_search() {
 dl_apkmirror() {
 	local url=$1 version=${2// /-} output=$3 arch=$4 dpi=$5 is_bundle=false
 
-	if [ -s "$output" ] && _is_zip_archive "$output"; then return 0; fi
-	if [ -s "${output}.apkm" ] && _validate_apkm_bundle "${output}.apkm"; then
+	if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; return 0; fi
+	if [ -s "${output}.apkm" ] && _validate_download_file "${output}.apkm" "${output}.apkm"; then
 		merge_splits "${output}.apkm" "$output"
 		return $?
 	fi
@@ -1185,9 +1188,14 @@ _check_stock_source_signature() {
 			fi
 		done < <(find "$temp_dir" -type f -name '*.apk' -print0)
 		rm -rf "$temp_dir"
+		_write_download_digest "${stock_apk}.apkm" || return 1
 		return 0
 	fi
-	check_sig "$stock_apk" "$pkg_name" >/dev/null 2>&1
+	if check_sig "$stock_apk" "$pkg_name" >/dev/null 2>&1; then
+		_write_download_digest "$stock_apk"
+	else
+		return 1
+	fi
 }
 
 build_reseam() {
