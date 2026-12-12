@@ -845,7 +845,10 @@ apkmirror_search() {
 		filtered_rows=$dpi_rows
 	fi
 
-	href=$(printf '%s\n' "$filtered_rows" | grep -oP 'accent_color[^>]*href="\K[^"]+' | head -1)
+	# APKMirror markup does not keep a stable attribute order: href may appear
+	# before or after class="accent_color". Match the anchor by class using a
+	# lookahead, then extract href independently of attribute order.
+	href=$(printf '%s\n' "$filtered_rows" | grep -oP '<a\\b(?=[^>]*\\bclass="[^"]*\\baccent_color\\b[^"]*")[^>]*\\bhref="\\K[^"]+' | head -1)
 	[ -n "$href" ] || return 1
 	href="${href//&amp;/&}"
 	case "$href" in
