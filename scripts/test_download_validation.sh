@@ -41,6 +41,21 @@ if apkmirror_search "$variant_html" nodpi x86 APK; then
   exit 1
 fi
 
+
+# APKMirror bundle selection must not fail just because the requested density
+# is nodpi while the available split bundles use density ranges.
+range_fixture="$WORK/apkmirror-bundle-ranges.html"
+cat >"$range_fixture" <<'HTML'
+<div class="variants-table">
+  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>120-480dpi</span><a class="accent_color" href="/bundle-120-480/">bundle</a></div>
+  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>480-640dpi</span><a href="/bundle-480-640/" class="accent_color">bundle</a></div>
+  <div class="table-row"><span class="apkm-badge">APK</span><span>universal</span><span>nodpi</span><a href="/universal.apk/" class="accent_color">apk</a></div>
+</div>
+HTML
+range_html=$(cat "$range_fixture")
+selected_bundle_range=$(apkmirror_search "$range_html" 420dpi arm64-v8a BUNDLE) || { echo "APKMirror range bundle selection failed" >&2; exit 1; }
+[ "$selected_bundle_range" = "https://www.apkmirror.com/bundle-120-480/" ] || { echo "Unexpected density-range bundle URL: $selected_bundle_range" >&2; exit 1; }
+
 make_zip() {
   local dir=$1 name=$2 content=$3
   mkdir -p "$dir"

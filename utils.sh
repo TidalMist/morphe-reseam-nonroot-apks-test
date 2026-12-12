@@ -800,64 +800,7 @@ merge_splits() {
 # -------------------- apkmirror --------------------
 apkmirror_search() {
 	local resp="$1" dpi="$2" arch="$3" apk_bundle="$4"
-	local variant_html rows filtered_rows dpi_rows href fallback
-	local dpi_fallback=("120-640dpi" "120-480dpi" "480-640dpi" "480dpi")
-
-	# Parse the variants table by its explicit APK/APKM badge. The previous
-	# nth-last-child table traversal could miss the table and fall through to
-	# a generic download button, which returned an unsigned/wrong artifact.
-	# Work with the raw response: htmlq's default output mode is not guaranteed
-	# to preserve the nested variant markup required for badge/link parsing.
-	variant_html=$resp
-	grep -qi 'variants-table' <<<"$variant_html" || return 1
-	rows=$(printf '%s' "$variant_html" | tr '\n' ' ' | sed 's/<div[^>]*class="[^"]*table-row[^"]*"/\n&/g')
-	[ -n "$rows" ] || return 1
-
-	filtered_rows=$(printf '%s\n' "$rows" | grep -iP "apkm-badge[^>]*>\s*${apk_bundle}\s*<" || :)
-	[ -n "$filtered_rows" ] || return 1
-
-	# Prefer the requested ABI, but allow universal/noarch and the common
-	# arm64-v8a + armeabi-v7a combined variant as safe fallbacks.
-	if [ -n "$arch" ] && [ "$arch" != "all" ]; then
-		local arch_rows
-		arch_rows=$(printf '%s\n' "$filtered_rows" | grep -iF "$arch" || :)
-		if [ -n "$arch_rows" ]; then
-			filtered_rows=$arch_rows
-		else
-			arch_rows=$(printf '%s\n' "$filtered_rows" | grep -iE 'universal|noarch|arm64-v8a[[:space:]]*\+[[:space:]]*armeabi-v7a' || :)
-			[ -n "$arch_rows" ] || return 1
-			filtered_rows=$arch_rows
-		fi
-	fi
-
-	if [ -n "$dpi" ]; then
-		dpi_rows=$(printf '%s\n' "$filtered_rows" | grep -iF "$dpi" || :)
-		if [ -z "$dpi_rows" ]; then
-			for fallback in "${dpi_fallback[@]}"; do
-				dpi_rows=$(printf '%s\n' "$filtered_rows" | grep -iF "$fallback" || :)
-				[ -n "$dpi_rows" ] && break
-			done
-		fi
-		if [ -z "$dpi_rows" ]; then
-			dpi_rows=$(printf '%s\n' "$filtered_rows" | grep -iE 'nodpi|anydpi' || :)
-		fi
-		[ -n "$dpi_rows" ] || return 1
-		filtered_rows=$dpi_rows
-	fi
-
-	# APKMirror markup does not keep a stable attribute order: href may appear
-	# before or after class="accent_color". Match the anchor by class using a
-	# lookahead, then extract href independently of attribute order.
-	href=$(printf '%s\n' "$filtered_rows" | grep -oP '<a\b[^>]*>' | grep -i 'class="[^"]*accent_color' | grep -oP '\bhref="\K[^"]+' | head -1)
-	[ -n "$href" ] || return 1
-	href="${href//&amp;/&}"
-	case "$href" in
-		https://*|http://*) ;;
-		/*) href="https://www.apkmirror.com$href" ;;
-		*) return 1 ;;
-	esac
-	printf '%s\n' "$href"
-	return 0
+	python3 "\${CWD}/scripts/apkmirror_variants.py" "$dpi" "$arch" "$apk_bundle" <<<"$resp"
 }
 # Select the correct APKMirror download page for the requested artifact.
 # APK uses forcebaseapk; APKM uses the normal split-bundle button.
@@ -871,7 +814,12 @@ apkmirror_download_button() {
 			DIRECT:*) printf '%s\n' "$href"; return 0 ;;
 		esac
 	done < <(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.downloadButton")
-	# Older APKMirror pages may not expose the newer downloadButton class.
+	# Older APKMirror variant pages use a.btn as an intermediate page.
+	# This fallback applies to both APK and BUNDLE; final bytes are validated later.
+	if [ "$artifact_type" != "DIRECT" ]; then
+		href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1)
+		if [ -n "$href" ]; then printf '%s\n' "$href"; return 0; fi
+	fi
 	if [ "$artifact_type" = "DIRECT" ]; then
 		href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1)
 		[ -n "$href" ] || return 1
@@ -886,6 +834,13 @@ apkmirror_final_download_url() {
 	href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a#download-link" | head -1)
 	if [ -z "$href" ]; then
 		href=$(grep -oP 'id="download-link"[^>]*href="\K[^"]+' <<<"$page_html" | head -1)
+	fi
+	# Retain the old working APKMirror two-step download URL selector.
+	if [ -z "$href" ]; then
+		href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]" | head -1)
+	fi
+	if [ -z "$href" ]; then
+		href=$(grep -oP '<a\b(?=[^>]*\brel=["\x27]nofollow["\x27])[^>]*\bhref=["\x27]\K[^"\x27]+' <<<"$page_html" | head -1)
 	fi
 	[ -n "$href" ] || return 1
 	printf '%s\n' "${href//&amp;/&}"
