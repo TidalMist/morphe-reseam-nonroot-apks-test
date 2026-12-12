@@ -806,8 +806,10 @@ apkmirror_search() {
 	# Parse the variants table by its explicit APK/APKM badge. The previous
 	# nth-last-child table traversal could miss the table and fall through to
 	# a generic download button, which returned an unsigned/wrong artifact.
-	variant_html=$(printf '%s' "$resp" | $HTMLQ "div.variants-table") || return 1
-	[ -n "$variant_html" ] || return 1
+	# Work with the raw response: htmlq's default output mode is not guaranteed
+	# to preserve the nested variant markup required for badge/link parsing.
+	variant_html=$resp
+	grep -qi 'variants-table' <<<"$variant_html" || return 1
 	rows=$(printf '%s' "$variant_html" | tr '\n' ' ' | sed 's/<div[^>]*class="[^"]*table-row[^"]*"/\n&/g')
 	[ -n "$rows" ] || return 1
 
@@ -903,12 +905,13 @@ dl_apkmirror() {
 	resp=$(apkmirror_req "$url" -) || return 1
 	# Always attempt explicit variant rows first; never infer a direct APK
 	# merely because an outdated table selector failed to recognize the page.
-	if [ -n "$(printf '%s' "$resp" | $HTMLQ "div.variants-table")" ]; then
+	if grep -qi 'variants-table' <<<"$resp"; then
 		# Prefer a standalone APK. If it is not a verifiable signed APK, try the
 		# original split bundle before giving up; the caller still enforces sig.txt.
 		local type candidate_url download_referer candidate_resp candidate_page candidate_download
 		for type in APK BUNDLE; do
 			candidate_url=$(apkmirror_search "$resp" "$dpi" "$arch" "$type") || continue
+			pr "APKMirror selected $type variant: $candidate_url"
 			candidate_resp=$(apkmirror_req "$candidate_url" -) || continue
 			# Do not confuse the generic page button with the base-APK/APKM choice.
 			download_referer=$(apkmirror_download_button "$candidate_resp" "$type") || continue
