@@ -11,8 +11,6 @@ patches-version = "dev"
 reseam-args = [
   "--option", "GmsCore support.gmsCoreVendorGroupId=app.revanced",
   "--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube",
-  "--option", "Theme.darkThemeColor=@android:color/system_neutral1_900",
-  "--option", "Theme.lightThemeColor=@android:color/system_neutral1_50",
 ]
 rv-brand = "rvx-anddea"
 build-mode = "apk"
@@ -37,61 +35,13 @@ included-patches = "'Change version code'"
 excluded-patches = ""
 remove-rv-integrations-checks = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-[Black-rvx-anddea]
-app-name = "og-black"
-patches-source = "anddea/revanced-patches"
-patches-version = "dev"
-reseam-args = [
-  "--option", "GmsCore support.gmsCoreVendorGroupId=app.revanced",
-  "--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube",
-  "--option", "Theme.darkThemeColor=#FF000000",
-]
-rv-brand = "rvx-anddea"
-# Theme color is set by the Reseam Theme.darkThemeColor option above.
-build-mode = "apk"
-included-patches = "'Change version code'"
-excluded-patches = ""
-remove-rv-integrations-checks = false
-apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-[Dark-rvx-anddea]
-app-name = "og-dark"
-patches-source = "anddea/revanced-patches"
-patches-version = "dev"
-reseam-args = [
-  "--option", "GmsCore support.gmsCoreVendorGroupId=app.revanced",
-  "--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube",
-  "--option", "Theme.darkThemeColor=#FF0F0F0F",
-]
-rv-brand = "rvx-anddea"
-
-build-mode = "apk"
-included-patches = "'Change version code'"
-excluded-patches = ""
-remove-rv-integrations-checks = false
-apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-[Grey-rvx-anddea]
-app-name = "grey"
-patches-source = "anddea/revanced-patches"
-patches-version = "dev"
-reseam-args = [
-  "--option", "GmsCore support.gmsCoreVendorGroupId=app.revanced",
-  "--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube",
-  "--option", "Theme.darkThemeColor=#FF212121",
-]
-rv-brand = "rvx-anddea"
-
-build-mode = "apk"
-included-patches = "'Change version code'"
-excluded-patches = ""
-remove-rv-integrations-checks = false
-apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 [MaterialYou-morphe]
 app-name = "materiiaalyou"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
-patcher-args = "-e 'Theme' -OdarkThemeColor=@android:color/system_neutral1_900 -OlightThemeColor=@android:color/system_neutral1_50"
+
 included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
@@ -102,36 +52,6 @@ cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
 rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=@color/m3_ref_palette_dynamic_neutral_variant6 -OlightThemeColor=@color/m3_ref_palette_dynamic_neutral_variant98"
-included-patches = "'Disable Play Store updates'"
-excluded-patches = "'Change header' 'Custom branding'"
-apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-[Black-morphe]
-app-name = "blacck"
-patches-source = "MorpheApp/morphe-patches"
-cli-source = "MorpheApp/morphe-cli"
-build-mode = "apk"
-rv-brand = "morphe"
-#patcher-args = "-e 'Theme' -OdarkThemeColor=@android:color/black"
-included-patches = "'Disable Play Store updates'"
-excluded-patches = "'Change header' 'Custom branding'"
-apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-[Dark-morphe]
-app-name = "daarrk"
-patches-source = "MorpheApp/morphe-patches"
-cli-source = "MorpheApp/morphe-cli"
-build-mode = "apk"
-rv-brand = "morphe"
-patcher-args = "-e 'Theme' -OdarkThemeColor=#FF0F0F0F"
-included-patches = "'Disable Play Store updates'"
-excluded-patches = "'Change header' 'Custom branding'"
-apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-[Grey-morphe]
-app-name = "greey"
-patches-source = "MorpheApp/morphe-patches"
-cli-source = "MorpheApp/morphe-cli"
-build-mode = "apk"
-rv-brand = "morphe"
-patcher-args = "-e 'Theme' -OdarkThemeColor=#FF212121"
 included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
