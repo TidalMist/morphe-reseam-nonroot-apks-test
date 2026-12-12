@@ -30,9 +30,9 @@ cat >"$variant_fixture" <<'HTML'
 </div>
 HTML
 variant_html=$(cat "$variant_fixture")
-[ "$(apkmirror_search "$variant_html" nodpi arm64-v8a APK)" = "/apk-arm64/" ]
-[ "$(apkmirror_search "$variant_html" nodpi arm64-v8a BUNDLE)" = "/bundle-arm64/" ]
-[ "$(apkmirror_search "$variant_html" nodpi armeabi-v7a APK)" = "/apk-arm/" ]
+[ "$(apkmirror_search "$variant_html" nodpi arm64-v8a APK)" = "https://www.apkmirror.com/apk-arm64/" ]
+[ "$(apkmirror_search "$variant_html" nodpi arm64-v8a BUNDLE)" = "https://www.apkmirror.com/bundle-arm64/" ]
+[ "$(apkmirror_search "$variant_html" nodpi armeabi-v7a APK)" = "https://www.apkmirror.com/apk-arm/" ]
 if apkmirror_search "$variant_html" nodpi x86 APK; then
   echo "APKMirror returned a variant for an unavailable ABI" >&2
   exit 1
