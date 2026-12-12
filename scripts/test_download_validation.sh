@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$ROOT_DIR"
+source utils.sh
+
+WORK=$(mktemp -d)
+TEMP_DIR="$WORK/cache"
+mkdir -p "$TEMP_DIR"
+trap 'rm -rf "$WORK"' EXIT
+
+make_zip() {
+  local dir=$1 name=$2 content=$3
+  mkdir -p "$dir"
+  printf '%s' "$content" >"$dir/payload"
+  (cd "$dir" && zip -q "$WORK/$name" payload)
+}
+
+make_zip "$WORK/apk" "valid.apk" "apk payload"
+_validate_download_file "$WORK/valid.apk" "sample.apk"
+printf 'not an apk' >"$WORK/broken.apk"
+if _validate_download_file "$WORK/broken.apk" "sample.apk"; then
+  echo "Corrupt APK was accepted" >&2
+  exit 1
+fi
+
+mkdir -p "$WORK/bundle/base" "$WORK/bundle/split"
+make_zip "$WORK/bundle/base" "base.apk" "base payload"
+make_zip "$WORK/bundle/split" "split_config.arm64_v8a.apk" "split payload"
+mkdir -p "$WORK/apkm"
+cp "$WORK/base.apk" "$WORK/apkm/base.apk"
+cp "$WORK/split_config.arm64_v8a.apk" "$WORK/apkm/split_config.arm64_v8a.apk"
+(cd "$WORK/apkm" && zip -q "$WORK/valid.apkm" base.apk split_config.arm64_v8a.apk)
+_validate_apkm_bundle "$WORK/valid.apkm"
+
+printf '{"bundle":{"public_key":"%064d"}}\n' 0 >"$WORK/valid.json"
+_validate_download_file "$WORK/valid.json" "patches.json"
+printf '<html>challenge</html>' >"$WORK/invalid.json"
+if _validate_download_file "$WORK/invalid.json" "patches.json"; then
+  echo "Invalid JSON was accepted" >&2
+  exit 1
+fi
+
+mkdir -p "$WORK/jar/META-INF"
+printf 'Manifest-Version: 1.0\n' >"$WORK/jar/META-INF/MANIFEST.MF"
+printf 'class placeholder' >"$WORK/jar/Test.class"
+(cd "$WORK/jar" && zip -qr "$WORK/valid.jar" .)
+_validate_download_file "$WORK/valid.jar" "tool.jar"
+
+printf '\177ELF\002\001\001\000' >"$WORK/valid-cmpr"
+_validate_download_file "$WORK/valid-cmpr" "cmpr"
+
+# A valid cached file is reused even when the origin is unavailable.
+cp "$WORK/valid.apk" "$TEMP_DIR/cached.apk"
+_req "file://$WORK/does-not-exist.apk" "$TEMP_DIR/cached.apk"
+
+# A corrupt cached file is discarded and atomically replaced by a valid download.
+printf 'truncated zip' >"$TEMP_DIR/cached.apk"
+_req "file://$WORK/valid.apk" "$TEMP_DIR/cached.apk"
+cmp -s "$WORK/valid.apk" "$TEMP_DIR/cached.apk"
+_validate_download_file "$TEMP_DIR/cached.apk" "$TEMP_DIR/cached.apk"
+if find "$TEMP_DIR" -name '*.part.*' -print -quit | grep -q .; then
+  echo "Temporary download file was left behind" >&2
+  exit 1
+fi
+
+echo "Download validation tests passed."
