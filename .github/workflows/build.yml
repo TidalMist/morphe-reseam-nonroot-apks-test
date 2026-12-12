@@ -50,6 +50,18 @@ jobs:
           fetch-depth: 0
           submodules: true
 
+      # Reuse downloaded stock APKs, patch bundles, CLIs, Reseam assets and cmpr
+      # between runs. A unique key lets each successful run update the cache.
+      - name: Restore build downloads cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            temp
+            module/bin
+          key: build-downloads-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: |
+            build-downloads-v2-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Validate shell syntax
         run: |
           for script in utils.sh build.sh lib/*.sh; do
