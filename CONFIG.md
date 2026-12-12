@@ -63,6 +63,10 @@ arch = "arm64-v8a"                                         # 'arm64-v8a', 'arm-v
 
 ```
 
+## Build runtime requirements
+
+The builder requires Python 3.11 or newer. It uses Python's standard-library TOML/JSON parsers to preserve the order in which profiles are declared in the config file; `jq` object iteration is not used for build ordering. The Termux helper installs Python automatically.
+
 ## Automatic patch engine detection
 
 The builder detects the patch engine from the file extension of the patch bundle attached to the selected GitHub Release. You do not need a `patcher` setting in app profiles.

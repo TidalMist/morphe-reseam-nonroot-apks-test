@@ -19,6 +19,9 @@ on:
       - 'utils.sh'
       - 'build-termux.sh'
       - 'lib/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
+      - 'CONFIG.md'
       - 'config.toml'
       - 'config.json'
       - 'profiles/**'
@@ -104,7 +107,7 @@ jobs:
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
 
       - name: Upload test APK artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-apks-${{ github.run_id }}
           path: build/*.apk
@@ -180,61 +183,61 @@ jobs:
           cp -f build.md build.tmp
 
       - name: Upload rvx-a6-7 to release
-        if: ${{ (inputs.publish || inputs.release_channel == 'stable' || inputs.release_channel == 'test') && steps.get_output.outputs.RVX_A6_7_LOG != '' }}
+        if: ${{ (inputs.publish || inputs.release_channel == 'stable' || inputs.release_channel == 'test' || github.event_name == 'push') && steps.get_output.outputs.RVX_A6_7_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RVX_A6_7_LOG }}
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: ./build/*rvx-a6-7.apk
-          release_name: ${{ inputs.release_channel == 'test' && format('TEST - {0}', 'ReVanced Extended Android6-7') || 'ReVanced Extended Android6-7' }}
-          tag: ${{ inputs.release_channel == 'test' && format('test-{0}-{1}', github.run_id, steps.get_output.outputs.RVX_A6_7_TAG) || steps.get_output.outputs.RVX_A6_7_TAG }}
+          release_name: ${{ (inputs.release_channel == 'test' || github.event_name == 'push') && format('TEST - {0}', 'ReVanced Extended Android6-7') || 'ReVanced Extended Android6-7' }}
+          tag: ${{ (inputs.release_channel == 'test' || github.event_name == 'push') && format('test-{0}-{1}', github.run_id, steps.get_output.outputs.RVX_A6_7_TAG) || steps.get_output.outputs.RVX_A6_7_TAG }}
           target_commit: ${{ github.sha }}
-          prerelease: ${{ inputs.release_channel == 'test' }}
+          prerelease: ${{ inputs.release_channel == 'test' || github.event_name == 'push' }}
           file_glob: true
           overwrite: true
           make_latest: false
 
       - name: Upload rv to release
-        if: ${{ (inputs.publish || inputs.release_channel == 'stable' || inputs.release_channel == 'test') && steps.get_output.outputs.RV_LOG != '' }}
+        if: ${{ (inputs.publish || inputs.release_channel == 'stable' || inputs.release_channel == 'test' || github.event_name == 'push') && steps.get_output.outputs.RV_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RV_LOG }}
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: ./build/*rv.apk
-          release_name: ${{ inputs.release_channel == 'test' && format('TEST - {0}', 'ReVanced') || 'ReVanced' }}
-          tag: ${{ inputs.release_channel == 'test' && format('test-{0}-{1}', github.run_id, steps.get_output.outputs.RV_TAG) || steps.get_output.outputs.RV_TAG }}
+          release_name: ${{ (inputs.release_channel == 'test' || github.event_name == 'push') && format('TEST - {0}', 'ReVanced') || 'ReVanced' }}
+          tag: ${{ (inputs.release_channel == 'test' || github.event_name == 'push') && format('test-{0}-{1}', github.run_id, steps.get_output.outputs.RV_TAG) || steps.get_output.outputs.RV_TAG }}
           target_commit: ${{ github.sha }}
-          prerelease: ${{ inputs.release_channel == 'test' }}
+          prerelease: ${{ inputs.release_channel == 'test' || github.event_name == 'push' }}
           file_glob: true
           overwrite: true
           make_latest: false
 
       - name: Upload morphe to release
-        if: ${{ (inputs.publish || inputs.release_channel == 'stable' || inputs.release_channel == 'test') && steps.get_output.outputs.MORPHE_LOG != '' }}
+        if: ${{ (inputs.publish || inputs.release_channel == 'stable' || inputs.release_channel == 'test' || github.event_name == 'push') && steps.get_output.outputs.MORPHE_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.MORPHE_LOG }}
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: ./build/*morphe.apk
-          release_name: ${{ inputs.release_channel == 'test' && format('TEST - {0}', 'Morphe') || 'Morphe' }}
-          tag: ${{ inputs.release_channel == 'test' && format('test-{0}-{1}', github.run_id, steps.get_output.outputs.MORPHE_TAG) || steps.get_output.outputs.MORPHE_TAG }}
+          release_name: ${{ (inputs.release_channel == 'test' || github.event_name == 'push') && format('TEST - {0}', 'Morphe') || 'Morphe' }}
+          tag: ${{ (inputs.release_channel == 'test' || github.event_name == 'push') && format('test-{0}-{1}', github.run_id, steps.get_output.outputs.MORPHE_TAG) || steps.get_output.outputs.MORPHE_TAG }}
           target_commit: ${{ github.sha }}
-          prerelease: ${{ inputs.release_channel == 'test' }}
+          prerelease: ${{ inputs.release_channel == 'test' || github.event_name == 'push' }}
           file_glob: true
           overwrite: true
-          make_latest: ${{ inputs.release_channel != 'test' }}
+          make_latest: ${{ inputs.release_channel != 'test' && github.event_name != 'push' }}
 
       - name: Upload rvx to release
-        if: ${{ (inputs.publish || inputs.release_channel == 'stable' || inputs.release_channel == 'test') && steps.get_output.outputs.RVX_LOG != '' }}
+        if: ${{ (inputs.publish || inputs.release_channel == 'stable' || inputs.release_channel == 'test' || github.event_name == 'push') && steps.get_output.outputs.RVX_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RVX_LOG }}
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: ./build/*rvx-anddea.apk
-          release_name: ${{ inputs.release_channel == 'test' && format('TEST - {0}', 'ReVanced Extended anddea') || 'ReVanced Extended anddea' }}
-          tag: ${{ inputs.release_channel == 'test' && format('test-{0}-{1}', github.run_id, steps.get_output.outputs.RVX_TAG) || steps.get_output.outputs.RVX_TAG }}
+          release_name: ${{ (inputs.release_channel == 'test' || github.event_name == 'push') && format('TEST - {0}', 'ReVanced Extended anddea') || 'ReVanced Extended anddea' }}
+          tag: ${{ (inputs.release_channel == 'test' || github.event_name == 'push') && format('test-{0}-{1}', github.run_id, steps.get_output.outputs.RVX_TAG) || steps.get_output.outputs.RVX_TAG }}
           target_commit: ${{ github.sha }}
-          prerelease: ${{ inputs.release_channel == 'test' }}
+          prerelease: ${{ inputs.release_channel == 'test' || github.event_name == 'push' }}
           file_glob: true
           overwrite: true
           make_latest: false

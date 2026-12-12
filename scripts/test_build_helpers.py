@@ -187,6 +187,21 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_recovered_apkmirror_fallback_does_not_emit_error_annotation(self) -> None:
+        result = self._utils_bash(
+            """GITHUB_REPOSITORY=test/repo
+            req() { return 22; }
+            _apkmirror_flaresolverr_get() {
+                APKMIRROR_RESPONSE='<html>solved</html>'
+                return 0
+            }
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html>solved</html>' ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::warning::", result.stderr)
+        self.assertNotIn("::error::", result.stderr)
+
     def test_apkmirror_uses_cloudflarebypass_after_flaresolverr_fails(self) -> None:
         result = self._utils_bash(
             """req() { return 22; }
@@ -236,6 +251,31 @@ JSON
             if "archive-dlurl" not in profile or "apkmirror-dlurl" not in profile:
                 continue
             self.assertLess(profile.index("archive-dlurl"), profile.index("apkmirror-dlurl"))
+
+    def test_profile_names_preserve_config_declaration_order(self) -> None:
+        toml_config = self.root / "ordered.toml"
+        toml_config.write_text(
+            'setting = true\n[Zulu]\nenabled = true\n[Alpha]\nenabled = true\n["With Space"]\nenabled = true\n',
+            encoding="utf-8",
+        )
+        toml_result = self._utils_bash(
+            f'__TOML_SOURCE__="{toml_config}"; __TOML_FORMAT__=toml; '
+            'names=$(toml_get_table_names) && printf "%s\\n" "$names"'
+        )
+        self.assertEqual(toml_result.returncode, 0, toml_result.stderr)
+        self.assertEqual(toml_result.stdout.splitlines(), ["Zulu", "Alpha", "With Space"])
+
+        json_config = self.root / "ordered.json"
+        json_config.write_text(
+            '{"setting":true,"Zulu":{"enabled":true},"Alpha":{"enabled":true},"With Space":{"enabled":true}}',
+            encoding="utf-8",
+        )
+        json_result = self._utils_bash(
+            f'__TOML_SOURCE__="{json_config}"; __TOML_FORMAT__=json; '
+            'names=$(toml_get_table_names) && printf "%s\\n" "$names"'
+        )
+        self.assertEqual(json_result.returncode, 0, json_result.stderr)
+        self.assertEqual(json_result.stdout.splitlines(), ["Zulu", "Alpha", "With Space"])
 
     def test_config_keeps_engines_and_disabled_profiles_consistent(self) -> None:
         config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))

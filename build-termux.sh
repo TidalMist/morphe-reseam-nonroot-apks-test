@@ -27,7 +27,7 @@ fi
 if [ ! -f "$HOME/.rvmm_$(date '+%Y%m')" ]; then
 	pr "Installing required Termux packages (without updating or replacing this repository)."
 	pkg update -y
-	pkg install -y openssl git wget curl jq openjdk-17 zip unzip coreutils findutils
+	pkg install -y openssl git wget curl jq openjdk-17 zip unzip coreutils findutils python
 	: >"$HOME/.rvmm_$(date '+%Y%m')"
 fi
 if [ "$(uname -m)" != x86_64 ]; then

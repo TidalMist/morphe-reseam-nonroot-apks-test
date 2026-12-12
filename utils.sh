@@ -385,23 +385,23 @@ _apkmirror_flaresolverr_get() {
 	local url=$1 endpoint response status html cookies user_agent
 	endpoint=${APKMIRROR_FLARESOLVERR_URL:-http://127.0.0.1:8191/v1}
 	command -v jq >/dev/null 2>&1 || {
-		epr "jq is required for the APKMirror Cloudflare fallback."
+		wpr "jq is required for the APKMirror Cloudflare fallback."
 		return 1
 	}
 	response=$(curl --connect-timeout 5 --max-time 90 -fsS -X POST "$endpoint" \
 		-H "Content-Type: application/json" \
 		--data "$(jq -nc --arg url "$url" '{cmd:"request.get",url:$url,maxTimeout:60000}')" 2>/dev/null) || {
-		epr "FlareSolverr request failed for: $url"
+		wpr "FlareSolverr request failed for: $url"
 		return 1
 	}
 	status=$(jq -r '.status // empty' <<<"$response")
 	if [ "$status" != "ok" ]; then
-		epr "FlareSolverr could not solve APKMirror request (status: ${status:-unknown})."
+		wpr "FlareSolverr could not solve APKMirror request (status: ${status:-unknown})."
 		return 1
 	fi
 	html=$(jq -r '.solution.response // empty' <<<"$response")
 	if [ -z "$html" ]; then
-		epr "FlareSolverr returned an empty response for: $url"
+		wpr "FlareSolverr returned an empty response for: $url"
 		return 1
 	fi
 	local session_dir=${TEMP_DIR:-/tmp}
@@ -420,12 +420,12 @@ _apkmirror_cloudflarebypass_get() {
 	endpoint=${APKMIRROR_CFB_URL:-http://127.0.0.1:8000/html}
 	cookies_endpoint=${APKMIRROR_CFB_COOKIES_URL:-"${endpoint%/html}/cookies"}
 	command -v jq >/dev/null 2>&1 || {
-		epr "jq is required for the APKMirror CloudflareBypass fallback."
+		wpr "jq is required for the APKMirror CloudflareBypass fallback."
 		return 1
 	}
 	html=$(curl --connect-timeout 5 --max-time 180 -fsSG \
 		--data-urlencode "url=$url" "$endpoint" 2>/dev/null) || {
-		epr "CloudflareBypassForScraping could not fetch: $url"
+		wpr "CloudflareBypassForScraping could not fetch: $url"
 		return 1
 	}
 	[ -n "$html" ] || return 1
@@ -449,17 +449,20 @@ apkmirror_req() {
 			-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
 			-H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
 			-H "Accept-Language: en-US,en;q=0.9" \
-			-H "Cookie: $cookie_header") || response=""
+			-H "Cookie: $cookie_header" 2>/dev/null) || response=""
 	else
-		response=$(req "$url" -) || response=""
+		response=$(req "$url" - 2>/dev/null) || response=""
 	fi
 	if [ -z "$response" ]; then
-		epr "Direct APKMirror request failed; trying FlareSolverr: $url"
+		wpr "Direct APKMirror request failed; trying FlareSolverr: $url"
 		if _apkmirror_flaresolverr_get "$url"; then
 			response=$APKMIRROR_RESPONSE
 		else
-			epr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
-			_apkmirror_cloudflarebypass_get "$url" || return 1
+			wpr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
+			if ! _apkmirror_cloudflarebypass_get "$url"; then
+				epr "All APKMirror request methods failed for: $url"
+				return 1
+			fi
 			response=$APKMIRROR_RESPONSE
 		fi
 	fi
@@ -493,13 +496,13 @@ apkmirror_download() {
 			if [ -n "$cookie_header" ]; then
 				_req "$url" "$output" \
 					-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
-					-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header" && [ -s "$output" ] && exit 0
+					-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header" 2>/dev/null && [ -s "$output" ] && exit 0
 			else
-				req "$url" "$output" && [ -s "$output" ] && exit 0
+				req "$url" "$output" 2>/dev/null && [ -s "$output" ] && exit 0
 			fi
 			rm -f "$output"
 			if [ "$attempt" -eq 1 ]; then
-				epr "APKMirror download rejected; refreshing browser session from: $referer"
+				wpr "APKMirror download rejected; refreshing browser session from: $referer"
 				apkmirror_req "$referer" - >/dev/null || break
 			fi
 		done
