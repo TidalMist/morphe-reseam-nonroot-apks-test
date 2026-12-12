@@ -57,11 +57,17 @@ for file in "$TEMP_DIR"/*/changelog.md; do
 	[ -f "$file" ] && : >"$file"
 done
 
-mkdir -p ${MODULE_TEMPLATE_DIR}/bin/arm64 ${MODULE_TEMPLATE_DIR}/bin/arm ${MODULE_TEMPLATE_DIR}/bin/x86 ${MODULE_TEMPLATE_DIR}/bin/x64
-gh_dl "${MODULE_TEMPLATE_DIR}/bin/arm64/cmpr" "https://github.com/j-hc/cmpr/releases/latest/download/cmpr-arm64-v8a"
-gh_dl "${MODULE_TEMPLATE_DIR}/bin/arm/cmpr" "https://github.com/j-hc/cmpr/releases/latest/download/cmpr-armeabi-v7a"
-gh_dl "${MODULE_TEMPLATE_DIR}/bin/x86/cmpr" "https://github.com/j-hc/cmpr/releases/latest/download/cmpr-x86"
-gh_dl "${MODULE_TEMPLATE_DIR}/bin/x64/cmpr" "https://github.com/j-hc/cmpr/releases/latest/download/cmpr-x86_64"
+mkdir -p "${MODULE_TEMPLATE_DIR}/bin/arm64" "${MODULE_TEMPLATE_DIR}/bin/arm" "${MODULE_TEMPLATE_DIR}/bin/x86" "${MODULE_TEMPLATE_DIR}/bin/x64"
+cmpr_release=$(gh_req "https://api.github.com/repos/j-hc/cmpr/releases/latest" -) || abort "Could not retrieve cmpr release metadata."
+for cmpr_target in "arm64 cmpr-arm64-v8a" "arm cmpr-armeabi-v7a" "x86 cmpr-x86" "x64 cmpr-x86_64"; do
+	read -r cmpr_arch cmpr_asset_name <<<"$cmpr_target"
+	cmpr_asset=$(jq -ce --arg name "$cmpr_asset_name" '[.assets[]? | select(.name == $name)] | if length == 1 then .[0] else error("Expected one cmpr asset") end' <<<"$cmpr_release") ||
+		abort "Could not find unique cmpr asset '$cmpr_asset_name'."
+	cmpr_url=$(jq -er '.browser_download_url' <<<"$cmpr_asset") || abort "cmpr asset '$cmpr_asset_name' has no download URL."
+	cmpr_digest=$(jq -r '.digest // empty' <<<"$cmpr_asset")
+	gh_dl "${MODULE_TEMPLATE_DIR}/bin/${cmpr_arch}/cmpr" "$cmpr_url" "$cmpr_digest" ||
+		abort "Could not download or validate cmpr asset '$cmpr_asset_name'."
+done
 
 idx=0
 table_names=$(toml_get_table_names) || abort "could not read profile order from config"
