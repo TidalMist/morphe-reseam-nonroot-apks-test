@@ -1241,9 +1241,14 @@ build_reseam() {
 				continue
 			fi
 			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
-				epr "Downloaded stock package failed signature validation from '${dl_p}'; trying the next source."
+				wpr "Downloaded stock package failed signature validation from '${dl_p}'; retrying this source once."
 				rm -f "$stock_apk" "${stock_apk}.apkm"
-				continue
+				if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver" ||
+					! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+					epr "Stock package from '${dl_p}' failed validation after retry."
+					rm -f "$stock_apk" "${stock_apk}.apkm"
+					continue
+				fi
 			fi
 			break
 		done
@@ -1420,9 +1425,14 @@ build_rv() {
 				continue
 			fi
 			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
-				epr "Downloaded stock package failed signature validation from '${dl_p}'; trying the next source."
+				wpr "Downloaded stock package failed signature validation from '${dl_p}'; retrying this source once."
 				rm -f "$stock_apk" "${stock_apk}.apkm"
-				continue
+				if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver" ||
+					! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+					epr "Stock package from '${dl_p}' failed validation after retry."
+					rm -f "$stock_apk" "${stock_apk}.apkm"
+					continue
+				fi
 			fi
 			break
 		done
@@ -2398,9 +2408,14 @@ build_reseam() {
 				continue
 			fi
 			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
-				epr "Downloaded stock package failed signature validation from '${dl_p}'; trying the next source."
+				wpr "Downloaded stock package failed signature validation from '${dl_p}'; retrying this source once."
 				rm -f "$stock_apk" "${stock_apk}.apkm"
-				continue
+				if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver" ||
+					! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+					epr "Stock package from '${dl_p}' failed validation after retry."
+					rm -f "$stock_apk" "${stock_apk}.apkm"
+					continue
+				fi
 			fi
 			break
 		done
@@ -2577,9 +2592,14 @@ build_rv() {
 				continue
 			fi
 			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
-				epr "Downloaded stock package failed signature validation from '${dl_p}'; trying the next source."
+				wpr "Downloaded stock package failed signature validation from '${dl_p}'; retrying this source once."
 				rm -f "$stock_apk" "${stock_apk}.apkm"
-				continue
+				if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver" ||
+					! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+					epr "Stock package from '${dl_p}' failed validation after retry."
+					rm -f "$stock_apk" "${stock_apk}.apkm"
+					continue
+				fi
 			fi
 			break
 		done
