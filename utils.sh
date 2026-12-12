@@ -75,7 +75,7 @@ filtered = {
     if not isinstance(value, dict) or name in selected_profiles
 }
 json.dump(filtered, sys.stdout, ensure_ascii=False, separators=(",", ":"))
-sys.stdout.write("\\n")
+print()
 PY
 }
 toml_get_table_main() { jq -r -e 'to_entries | map(select(.value | type != "object")) | from_entries' <<<"$__TOML__"; }
