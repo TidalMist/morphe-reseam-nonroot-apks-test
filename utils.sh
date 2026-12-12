@@ -20,13 +20,36 @@ OS=$(uname -o)
 
 toml_prep() {
 	if [ ! -f "$1" ]; then return 1; fi
-	if [ "${1##*.}" == toml ]; then
+	__TOML_SOURCE__=$1
+	__TOML_FORMAT__=${1##*.}
+	if [ "$__TOML_FORMAT__" == toml ]; then
 		__TOML__=$($TOML --output json --file "$1" .)
-	elif [ "${1##*.}" == json ]; then
+	elif [ "$__TOML_FORMAT__" == json ]; then
 		__TOML__=$(cat "$1")
 	else abort "config extension not supported"; fi
 }
-toml_get_table_names() { jq -r -e 'to_entries[] | select(.value | type == "object") | .key' <<<"$__TOML__"; }
+toml_get_table_names() {
+	python3 - "$__TOML_SOURCE__" "$__TOML_FORMAT__" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+source, source_format = sys.argv[1:3]
+if source_format == "toml":
+    import tomllib
+    with Path(source).open("rb") as config_file:
+        document = tomllib.load(config_file)
+elif source_format == "json":
+    with Path(source).open("r", encoding="utf-8") as config_file:
+        document = json.load(config_file)
+else:
+    raise SystemExit(f"Unsupported config format: {source_format}")
+
+for name, value in document.items():
+    if isinstance(value, dict):
+        print(name)
+PY
+}
 toml_get_table_main() { jq -r -e 'to_entries | map(select(.value | type != "object")) | from_entries' <<<"$__TOML__"; }
 toml_get_table() { jq -r -e ".\"${1}\"" <<<"$__TOML__"; }
 toml_get() {
@@ -197,7 +220,11 @@ config_update() {
 	: >"$TEMP_DIR"/skipped
 	local upped=()
 	local prcfg=false
-	for table_name in $(toml_get_table_names); do
+	local table_names
+	table_names=$(toml_get_table_names) || abort "config_update: could not read profile order from config"
+	local -a config_tables=()
+	mapfile -t config_tables <<< "$table_names"
+	for table_name in "${config_tables[@]}"; do
 		if [ -z "$table_name" ]; then continue; fi
 		t=$(toml_get_table "$table_name")
 		enabled=$(toml_get "$t" enabled) || enabled=true

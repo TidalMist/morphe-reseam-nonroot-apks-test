@@ -15,6 +15,7 @@ fi
 jq --version >/dev/null || abort "\`jq\` is not installed. install it with 'apt install jq' or equivalent"
 java --version >/dev/null || abort "\`java\` is not installed. install it with 'apt install openjdk-21-jre' or equivalent"
 zip --version >/dev/null || abort "\`zip\` is not installed. install it with 'apt install zip' or equivalent"
+python3 -c 'import tomllib' >/dev/null 2>&1 || abort "Python 3.11 or newer is required (the standard-library tomllib module is missing)."
 
 set_prebuilts
 
@@ -63,7 +64,9 @@ gh_dl "${MODULE_TEMPLATE_DIR}/bin/x86/cmpr" "https://github.com/j-hc/cmpr/releas
 gh_dl "${MODULE_TEMPLATE_DIR}/bin/x64/cmpr" "https://github.com/j-hc/cmpr/releases/latest/download/cmpr-x86_64"
 
 idx=0
-for table_name in $(toml_get_table_names); do
+table_names=$(toml_get_table_names) || abort "could not read profile order from config"
+mapfile -t config_tables <<< "$table_names"
+for table_name in "${config_tables[@]}"; do
 	if [ -z "$table_name" ]; then continue; fi
 	t=$(toml_get_table "$table_name")
 	enabled=$(toml_get "$t" enabled) || enabled=true
