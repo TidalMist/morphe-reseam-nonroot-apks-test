@@ -850,40 +850,50 @@ dl_apkmirror() {
 	resp=$(apkmirror_req "$url" -) || return 1
 	node=$($HTMLQ "div.table-row.headerFont:nth-last-child(1)" -r "span:nth-child(n+3)" <<<"$resp")
 	if [ "$node" ]; then
-		# Prefer APKMirror's original split bundle when both formats are available.
-		# Its base.apk and every split can be signature-checked before APKEditor merges them.
-		for type in BUNDLE APK; do
-			if dlurl=$(apkmirror_search "$resp" "$dpi" "$arch" "$type"); then
-				if [ "$type" = "BUNDLE" ]; then
-					is_bundle=true
-				else is_bundle=false; fi
-				break 2
+		# Prefer a standalone APK. If it is not a verifiable signed APK, try the
+		# original split bundle before giving up; the caller still enforces sig.txt.
+		local type candidate_url download_referer candidate_resp candidate_download
+		for type in APK BUNDLE; do
+			candidate_url=$(apkmirror_search "$resp" "$dpi" "$arch" "$type") || continue
+			candidate_resp=$(apkmirror_req "$candidate_url" -) || continue
+			download_referer=$(echo "$candidate_resp" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn") || continue
+			candidate_download=$(apkmirror_req "$download_referer" - | $HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]") || continue
+			if [ "$type" = "APK" ]; then
+				rm -f "$output" "${output}.apkm"
+				if apkmirror_download "$candidate_download" "$output" "$download_referer" &&
+					_is_zip_archive "$output" &&
+					java -jar "$APKSIGNER" verify --print-certs "$output" >/dev/null 2>&1; then
+					_write_download_digest "$output"
+					return 0
+				fi
+				epr "APKMirror standalone APK is not verifiably signed; trying split bundle."
+				rm -f "$output" "${output}.sha256"
+			else
+				rm -f "$output" "${output}.apkm"
+				if apkmirror_download "$candidate_download" "${output}.apkm" "$download_referer" &&
+					_validate_apkm_bundle "${output}.apkm"; then
+					merge_splits "${output}.apkm" "$output" || continue
+					return 0
+				fi
+				epr "APKMirror split bundle is invalid; trying another available format if present."
+				rm -f "$output" "${output}.apkm" "${output}.sha256"
 			fi
 		done
-		if [ -z "$dlurl" ]; then return 1; fi
-		resp=$(apkmirror_req "$dlurl" -)
+		return 1
 	fi
+	# Older APKMirror pages may expose a direct download button without a
+	# variant table. Preserve that path, but require a verifiable APK signature.
 	url=$(echo "$resp" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn") || return 1
 	local download_referer=$url
 	url=$(apkmirror_req "$url" - | $HTMLQ --base https://www.apkmirror.com --attribute href "span > a[rel = nofollow]") || return 1
-
-	if [ "$is_bundle" = true ]; then
-		apkmirror_download "$url" "${output}.apkm" "$download_referer" || return 1
-		if ! _validate_apkm_bundle "${output}.apkm"; then
-			epr "APKMirror returned invalid bundle content instead of an APKM archive."
-			rm -f "${output}.apkm"
-			return 1
-		fi
-		merge_splits "${output}.apkm" "${output}" || return 1
-	else
-		apkmirror_download "$url" "${output}" || return 1
-		if ! _is_zip_archive "$output"; then
-			epr "APKMirror returned invalid content instead of an APK archive."
-			rm -f "$output"
-			return 1
-		fi
+	apkmirror_download "$url" "$output" "$download_referer" || return 1
+	if ! _is_zip_archive "$output" ||
+		! java -jar "$APKSIGNER" verify --print-certs "$output" >/dev/null 2>&1; then
+		epr "APKMirror direct download is not a valid signed APK."
+		rm -f "$output" "${output}.sha256"
+		return 1
 	fi
-	_is_zip_archive "$output"
+	_write_download_digest "$output"
 }
 get_apkmirror_vers() {
 	local vers apkm_resp
