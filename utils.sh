@@ -403,57 +403,6 @@ _validate_download_file() {
 }
 
 _req() (
-	local ip="$1" op="$2"
-	shift 2
-	local dlp lock_fd
-	if [ "$op" != "-" ]; then
-		mkdir -p "$(dirname "$op")" || return 1
-		exec {lock_fd}>"$op.lock" || return 1
-		flock "$lock_fd" || return 1
-		if _validate_download_file "$op" "$op"; then return 0; fi
-		if [ -e "$op" ]; then
-			wpr "Cached file failed validation; removing and downloading again: $op"
-			rm -f "$op"
-		fi
-		dlp=$(mktemp "$(dirname "$op")/.$(basename "$op").part.XXXXXX") || return 1
-	else
-		dlp="-"
-	fi
-	if ! curl -L -c "$TEMP_DIR/cookie.txt" -b "$TEMP_DIR/cookie.txt" --connect-timeout 10 --retry 1 --fail -s -S "$@" "$ip" -o "$dlp"; then
-		epr "Request failed: $ip"
-		[ "$dlp" = "-" ] || rm -f "$dlp"
-		return 1
-	fi
-	if [ "$op" != "-" ]; then
-		if ! _validate_download_file "$dlp" "$op"; then
-			epr "Downloaded file failed validation; refusing to cache it: $ip"
-			rm -f "$dlp"
-			return 1
-		fi
-		mv -f "$dlp" "$op" || { rm -f "$dlp"; return 1; }
-	fi
-)
-	local ip="$1" op="$2"
-	shift 2
-	local dlp="$op"
-	if [ "$op" != - ]; then
-		if [ -s "$op" ]; then return 0; fi
-		dlp="$(dirname "$op")/tmp.$(basename "$op")"
-		if [ -f "$dlp" ]; then
-			while [ -f "$dlp" ]; do sleep 1; done
-			[ -s "$op" ] && return 0
-			return 1
-		fi
-	fi
-	if ! curl -L -c "$TEMP_DIR/cookie.txt" -b "$TEMP_DIR/cookie.txt" --connect-timeout 10 --retry 1 --fail -s -S "$@" "$ip" -o "$dlp"; then
-		epr "Request failed: $ip"
-		if [ "$dlp" != - ]; then rm -f "$dlp"; fi
-		return 1
-	fi
-	if [ "$dlp" != - ]; then
-		mv -f "$dlp" "$op"
-	fi
-}
 req() {
 	_req "$1" "$2" \
 		-H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
