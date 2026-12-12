@@ -30,6 +30,10 @@ if [ ! -f "$HOME/.rvmm_$(date '+%Y%m')" ]; then
 	pkg install -y openssl git wget curl jq openjdk-17 zip unzip coreutils findutils python
 	: >"$HOME/.rvmm_$(date '+%Y%m')"
 fi
+if ! python3 -c 'import tomllib' >/dev/null 2>&1; then
+	pr "Installing Python 3.11+ for ordered config parsing."
+	pkg install -y python
+fi
 if [ "$(uname -m)" != x86_64 ]; then
 	pr "Patch engines are detected from release bundle assets. Any enabled profile resolving to .reseam requires Linux x86_64 and must run in GitHub Actions on ubuntu-latest."
 fi

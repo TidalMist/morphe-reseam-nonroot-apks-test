@@ -277,6 +277,14 @@ JSON
         self.assertEqual(json_result.returncode, 0, json_result.stderr)
         self.assertEqual(json_result.stdout.splitlines(), ["Zulu", "Alpha", "With Space"])
 
+        filtered_result = self._utils_bash(
+            f'__TOML_SOURCE__="{toml_config}"; __TOML_FORMAT__=toml; '
+            'toml_filter_profiles "Alpha"'
+        )
+        self.assertEqual(filtered_result.returncode, 0, filtered_result.stderr)
+        filtered = json.loads(filtered_result.stdout)
+        self.assertEqual(list(filtered), ["setting", "Alpha"])
+
     def test_config_keeps_engines_and_disabled_profiles_consistent(self) -> None:
         config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
         profiles = {name: value for name, value in config.items() if isinstance(value, dict)}

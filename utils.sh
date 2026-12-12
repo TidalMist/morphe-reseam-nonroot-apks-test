@@ -50,6 +50,34 @@ for name, value in document.items():
         print(name)
 PY
 }
+
+toml_filter_profiles() {
+	python3 - "$__TOML_SOURCE__" "$__TOML_FORMAT__" "$@" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+source, source_format = sys.argv[1:3]
+if source_format == "toml":
+    import tomllib
+    with Path(source).open("rb") as config_file:
+        document = tomllib.load(config_file)
+elif source_format == "json":
+    with Path(source).open("r", encoding="utf-8") as config_file:
+        document = json.load(config_file)
+else:
+    raise SystemExit(f"Unsupported config format: {source_format}")
+
+selected_profiles = set(sys.argv[3:])
+filtered = {
+    name: value
+    for name, value in document.items()
+    if not isinstance(value, dict) or name in selected_profiles
+}
+json.dump(filtered, sys.stdout, ensure_ascii=False, separators=(",", ":"))
+sys.stdout.write("\\n")
+PY
+}
 toml_get_table_main() { jq -r -e 'to_entries | map(select(.value | type != "object")) | from_entries' <<<"$__TOML__"; }
 toml_get_table() { jq -r -e ".\"${1}\"" <<<"$__TOML__"; }
 toml_get() {
@@ -342,12 +370,7 @@ config_update() {
 		fi
 	done
 	if [ "$prcfg" = true ]; then
-		local query=""
-		for table in "${upped[@]}"; do
-			if [ -n "$query" ]; then query+=" or "; fi
-			query+=".key == \"$table\""
-		done
-		jq "to_entries | map(select(${query} or (.value | type != \"object\"))) | from_entries" <<<"$__TOML__"
+		toml_filter_profiles "${upped[@]}"
 	fi
 }
 _req() {
