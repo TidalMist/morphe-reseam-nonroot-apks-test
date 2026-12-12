@@ -800,38 +800,53 @@ merge_splits() {
 # -------------------- apkmirror --------------------
 apkmirror_search() {
 	local resp="$1" dpi="$2" arch="$3" apk_bundle="$4"
-	local dlurl="" node app_table emptyCheck
+	local variant_html rows filtered_rows dpi_rows href fallback
+	local dpi_fallback=("120-640dpi" "120-480dpi" "480-640dpi" "480dpi")
 
-	local apparch=('universal' 'noarch' 'arm64-v8a + armeabi-v7a')
-	if [ "$arch" != "all" ]; then
-		apparch+=("$arch")
-	fi
+	# Parse the variants table by its explicit APK/APKM badge. The previous
+	# nth-last-child table traversal could miss the table and fall through to
+	# a generic download button, which returned an unsigned/wrong artifact.
+	variant_html=$(printf '%s' "$resp" | $HTMLQ "div.variants-table") || return 1
+	[ -n "$variant_html" ] || return 1
+	rows=$(printf '%s' "$variant_html" | tr '\n' ' ' | sed 's/<div[^>]*class="[^"]*table-row[^"]*"/\n&/g')
+	[ -n "$rows" ] || return 1
 
-	local appdpi=("nodpi" "anydpi")
-	if [ "$dpi" ]; then
-		appdpi+=($dpi)
-	fi
+	filtered_rows=$(printf '%s\n' "$rows" | grep -iP "apkm-badge[^>]*>\\s*${apk_bundle}\\s*<" || :)
+	[ -n "$filtered_rows" ] || return 1
 
-	for ((n = 1; n < 40; n++)); do
-		node=$($HTMLQ "div.table-row.headerFont:nth-last-child($n)" -r "span:nth-child(n+3)" <<<"$resp")
-		if [ -z "$node" ]; then break; fi
-		emptyCheck=$($HTMLQ -t -w "div.table-cell:nth-child(1) > a:nth-child(1)" <<<"$node" | xargs)
-		if [ -z "$emptyCheck" ]; then break; fi
-		app_table=$($HTMLQ --text --ignore-whitespace <<<"$node")
-		if [ "$(sed -n 3p <<<"$app_table")" != "$apk_bundle" ]; then continue; fi
-		dlurl=$($HTMLQ --base https://www.apkmirror.com --attribute href "div:nth-child(1) > a:nth-child(1)" <<<"$node")
-		if isoneof "$(sed -n 6p <<<"$app_table")" "${appdpi[@]}" &&
-			isoneof "$(sed -n 4p <<<"$app_table")" "${apparch[@]}"; then
-			echo "$dlurl"
-			return 0
+	# Prefer the requested ABI, but allow universal/noarch and the common
+	# arm64-v8a + armeabi-v7a combined variant as safe fallbacks.
+	if [ -n "$arch" ] && [ "$arch" != "all" ]; then
+		local arch_rows
+		arch_rows=$(printf '%s\n' "$filtered_rows" | grep -iF "$arch" || :)
+		if [ -n "$arch_rows" ]; then
+			filtered_rows=$arch_rows
+		else
+			arch_rows=$(printf '%s\n' "$filtered_rows" | grep -iE 'universal|noarch|arm64-v8a[[:space:]]*\+[[:space:]]*armeabi-v7a' || :)
+			[ -n "$arch_rows" ] || return 1
+			filtered_rows=$arch_rows
 		fi
-	done
-	if [ "$n" -eq 2 ] && [ "$dlurl" ]; then
-		# only one apk exists, return it
-		echo "$dlurl"
-		return 0
 	fi
-	return 1
+
+	if [ -n "$dpi" ]; then
+		dpi_rows=$(printf '%s\n' "$filtered_rows" | grep -iF "$dpi" || :)
+		if [ -z "$dpi_rows" ]; then
+			for fallback in "${dpi_fallback[@]}"; do
+				dpi_rows=$(printf '%s\n' "$filtered_rows" | grep -iF "$fallback" || :)
+				[ -n "$dpi_rows" ] && break
+			done
+		fi
+		if [ -z "$dpi_rows" ]; then
+			dpi_rows=$(printf '%s\n' "$filtered_rows" | grep -iE 'nodpi|anydpi' || :)
+		fi
+		[ -n "$dpi_rows" ] || return 1
+		filtered_rows=$dpi_rows
+	fi
+
+	href=$(printf '%s\n' "$filtered_rows" | grep -oP 'accent_color[^>]*href="\\K[^"]+' | head -1)
+	[ -n "$href" ] || return 1
+	printf '%s\n' "${href//&amp;/&}"
+	return 0
 }
 # Select the correct APKMirror download page for the requested artifact.
 # APK uses forcebaseapk; APKM uses the normal split-bundle button.
@@ -875,13 +890,14 @@ dl_apkmirror() {
 	fi
 	rm -f "$output" "${output}.apkm"
 	if [ "$arch" = "arm-v7a" ]; then arch="armeabi-v7a"; fi
-	local resp node app_table apkmname dlurl=""
+	local resp apkmname dlurl=""
 	apkmname=$($HTMLQ "h1.marginZero" --text <<<"$__APKMIRROR_RESP__")
 	apkmname="${apkmname,,}" apkmname="${apkmname// /-}" apkmname="${apkmname//[^a-z0-9-]/}"
 	url="${url}/${apkmname}-${version//./-}-release/"
 	resp=$(apkmirror_req "$url" -) || return 1
-	node=$($HTMLQ "div.table-row.headerFont:nth-last-child(1)" -r "span:nth-child(n+3)" <<<"$resp")
-	if [ "$node" ]; then
+	# Always attempt explicit variant rows first; never infer a direct APK
+	# merely because an outdated table selector failed to recognize the page.
+	if [ -n "$(printf '%s' "$resp" | $HTMLQ "div.variants-table")" ]; then
 		# Prefer a standalone APK. If it is not a verifiable signed APK, try the
 		# original split bundle before giving up; the caller still enforces sig.txt.
 		local type candidate_url download_referer candidate_resp candidate_page candidate_download
@@ -915,10 +931,12 @@ dl_apkmirror() {
 		done
 		return 1
 	fi
-	# Older APKMirror pages may expose a direct download button without a
-	# variant table. Preserve that path, but require a verifiable APK signature.
-	local download_referer candidate_page
-	download_referer=$(apkmirror_download_button "$resp" "DIRECT") || return 1
+	# A direct download page is accepted only when it explicitly exposes
+	# the base-APK button; a generic a.btn is not enough to identify an APK.
+	local download_referer candidate_page direct_button
+	direct_button=$(printf '%s' "$resp" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.downloadButton" | grep 'forcebaseapk' | head -1)
+	[ -n "$direct_button" ] || return 1
+	download_referer=$direct_button
 	candidate_page=$(apkmirror_req "$download_referer" -) || return 1
 	url=$(apkmirror_final_download_url "$candidate_page") || return 1
 	apkmirror_download "$url" "$output" "$download_referer" || return 1
