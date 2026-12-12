@@ -71,11 +71,16 @@ get_reseam_prebuilts() {
 		mkdir -p "$source_dir" || { rm -f "$meta_tmp"; return 1; }
 		index_file="$source_dir/patches.json"
 		gh_dl "$index_file" "$index_url" >&2 || { rm -f "$meta_tmp"; return 1; }
-		trust_key=$(jq -er '.bundle.public_key | strings | select(test("^[[:xdigit:]]{64}$"))' "$index_file") || {
-			epr "The Reseam index for '$source@$tag' does not contain a valid bundle public key."
-			rm -f "$meta_tmp"
-			return 1
-		}
+		if ! trust_key=$(jq -er '.bundle.public_key | strings | select(test("^[[:xdigit:]]{64}$"))' "$index_file"); then
+			wpr "Cached Reseam index failed schema validation; downloading it again: $index_file"
+			rm -f "$index_file"
+			if ! gh_dl "$index_file" "$index_url" >&2 ||
+				! trust_key=$(jq -er '.bundle.public_key | strings | select(test("^[[:xdigit:]]{64}$"))' "$index_file"); then
+				epr "Downloaded Reseam index does not contain a valid bundle public key."
+				rm -f "$index_file" "$meta_tmp"
+				return 1
+			fi
+		fi
 		while IFS=$'\t' read -r bundle_name bundle_url; do
 			[[ "$bundle_name" =~ ^[A-Za-z0-9._-]+\.reseam$ ]] || {
 				epr "Unsafe Reseam bundle asset name '$bundle_name'."
