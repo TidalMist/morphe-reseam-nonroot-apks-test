@@ -83,7 +83,25 @@ get_reseam_prebuilts() {
 				return 1
 			}
 			bundle_file="$source_dir/$bundle_name"
-			gh_dl "$bundle_file" "$bundle_url" >&2 || { rm -f "$meta_tmp"; return 1; }
+			if ! gh_dl "$bundle_file" "$bundle_url" >&2; then
+				rm -f "$meta_tmp"
+				return 1
+			fi
+			# The Reseam CLI verifies the bundle signature and its contents against
+			# the public key from patches.json. A ZIP/header check is not sufficient.
+			if ! "$cli_file" bundle list "$bundle_file" --trust "$trust_key" --json >"$bundle_file.validation.json" 2>/dev/null ||
+				! jq -e '.patches | type == "array"' "$bundle_file.validation.json" >/dev/null 2>&1; then
+				wpr "Cached Reseam bundle failed signature/content validation; downloading it again: $bundle_name"
+				rm -f "$bundle_file" "$bundle_file.validation.json"
+				if ! gh_dl "$bundle_file" "$bundle_url" >&2 ||
+					! "$cli_file" bundle list "$bundle_file" --trust "$trust_key" --json >"$bundle_file.validation.json" 2>/dev/null ||
+					! jq -e '.patches | type == "array"' "$bundle_file.validation.json" >/dev/null 2>&1; then
+					rm -f "$bundle_file" "$bundle_file.validation.json" "$meta_tmp"
+					epr "Downloaded Reseam bundle failed cryptographic or structural validation: $bundle_name"
+					return 1
+				fi
+			fi
+			rm -f "$bundle_file.validation.json"
 			jq --arg source "$source" --arg tag "$tag" --arg path "$bundle_file" --arg index "$index_file" --arg trust "$trust_key" --arg url "$index_url" --arg asset "$bundle_name" \
 				'.bundles += [{source:$source,tag:$tag,asset:$asset,path:$path,index_file:$index,index_url:$url,trust_key:$trust}]' \
 				"$meta_tmp" >"$meta_tmp.next" || { rm -f "$meta_tmp" "$meta_tmp.next"; return 1; }
