@@ -114,7 +114,7 @@ def main():
         row_text = " ".join(row["text"])
         # Some APKMirror responses move the badge class or wrap its label in
         # extra spans. The variant row's visible text is the stable signal.
-        if not re.search(r"\\b" + requested_type + r"\\b", row_text, re.IGNORECASE):
+        if not re.search(r"\b" + requested_type + r"\b", row_text, re.IGNORECASE):
             continue
         href = (row["href"] or "").replace("&amp;", "&").strip()
         if not href:
