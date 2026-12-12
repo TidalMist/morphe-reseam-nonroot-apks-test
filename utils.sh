@@ -928,7 +928,7 @@ dl_apkmirror() {
 					_validate_apkm_bundle "${output}.apkm"; then
 					local bundle_size bundle_parts
 					bundle_size=$(stat -c '%s' "${output}.apkm" 2>/dev/null || echo unknown)
-					bundle_parts=$(unzip -Z1 "${output}.apkm" 2>/dev/null | grep -Ec '\\.apk
+					bundle_parts=$(unzip -Z1 "${output}.apkm" 2>/dev/null | grep -Ec '\.apk$' || true)
 					pr "APKMirror source format: APKM split bundle; size=${bundle_size} bytes; APK components=${bundle_parts}"
 					merge_splits "${output}.apkm" "$output" || continue
 					pr "APKMirror APKM bundle merged and validated; output is a merged APK."
