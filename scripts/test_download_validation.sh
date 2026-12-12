@@ -15,7 +15,9 @@ legacy_apksigner_output='Verifies
 Signer #1 certificate SHA-256 digest: 3d7a1223019aa39d9ea0e3436ab7c0896bfb4fb679f4de5fe7c23f326c8f994e'
 modern_apksigner_output='Verifies
 Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate DN: CN=Android, O=Google Inc.
-Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: 5aad2bee6db95d17e05a08d7d1e64c10a1511879154483916b6ae6c7fd9cb0c6'
+Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: 5aad2bee6db95d17e05a08d7d1e64c10a1511879154483916b6ae6c7fd9cb0c6
+Source Stamp Signer certificate DN: CN=Android, O=Google Inc.
+Source Stamp Signer certificate SHA-256 digest: 3257d599a49d2c961a471ca9843f59d341a405884583fc087df4237b733bbd6d'
 if ! _apksigner_output_has_certificate "$legacy_apksigner_output" ||
    ! _apksigner_output_has_certificate "$modern_apksigner_output"; then
   echo "Legacy or modern apksigner certificate output was not recognized" >&2
