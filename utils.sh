@@ -138,7 +138,7 @@ get_prebuilts() {
 		mkdir -p "$dir"
 
 		local release_url="https://api.github.com/repos/${src}/releases"
-		local response release_tag asset_matches asset name url file staged_file marker
+		local response release_tag asset_matches asset name url file staged_file marker digest
 		if [ "$ver" = "dev" ]; then
 			response=$(gh_req "$release_url" -) || return 1
 			ver=$(jq -er '[.[].tag_name | strings] | join("\n")' <<<"$response" | get_highest_ver) || return 1
@@ -179,12 +179,12 @@ get_prebuilts() {
 		asset=$(jq -c '.[0]' <<<"$asset_matches") || return 1
 		name=$(jq -er '.name | strings' <<<"$asset") || return 1
 		url=$(jq -er '.browser_download_url // .url | strings' <<<"$asset") || return 1
+		digest=$(jq -r '.digest // empty' <<<"$asset")
+		# The integrations-checks patch rewrites the downloaded patch bundle in-place,
+		# so its upstream digest is only applicable when that transformation is disabled.
+		if [ "$kind" = "Patches" ] && [ "$REMOVE_RV_INTEGRATIONS_CHECKS" = "true" ]; then digest=""; fi
 		file="${dir}/${name}"
-		if ! _validate_download_file "$file" "$file"; then
-			[ ! -e "$file" ] || wpr "Cached prebuilt failed validation; downloading again: $file"
-			rm -f "$file"
-			gh_dl "$file" "$url" >&2 || return 1
-		fi
+		gh_dl "$file" "$url" "$digest" >&2 || return 1
 
 		if [ "$kind" = "Patches" ]; then
 			marker="Patches: ${src}/${name}  "
