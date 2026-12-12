@@ -787,6 +787,7 @@ merge_splits() {
 		return 1
 	fi
 	rm "${output}.idsig" "${output}-unsigned" 2>/dev/null || :
+	_write_download_digest "$output" || return 1
 	if ! _validate_download_file "$output" "$output" ||
 		! java -jar "$APKSIGNER" verify "$output" >/dev/null 2>&1; then
 		epr "Merged stock APK failed ZIP or signature verification: $output"
