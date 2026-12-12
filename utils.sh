@@ -382,8 +382,11 @@ _validate_download_file() {
 	ext=${expected_path##*.}
 	ext=${ext,,}
 	case "$ext" in
-		apk|apkm|zip|rvp|mpp)
+		apk|zip|rvp|mpp)
 			unzip -tqq "$file" >/dev/null 2>&1 || return 1
+			;;
+		apkm)
+			_validate_apkm_bundle "$file" || return 1
 			;;
 		jar)
 			unzip -tqq "$file" >/dev/null 2>&1 || return 1
