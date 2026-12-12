@@ -657,6 +657,13 @@ isoneof() {
 merge_splits() {
 	local bundle=$1 output=$2
 	pr "Merging splits"
+	if ! _validate_apkm_bundle "$bundle"; then
+		epr "Split APK bundle is incomplete or contains a damaged APK: $bundle"
+		return 1
+	fi
+	if ! _validate_download_file "$TEMP_DIR/apkeditor.jar" "$TEMP_DIR/apkeditor.jar"; then
+		rm -f "$TEMP_DIR/apkeditor.jar"
+	fi
 	if [ ! -f "$TEMP_DIR/apkeditor.jar" ]; then
 		local resp dlurl
 		resp=$(gh_req "https://api.github.com/repos/REAndroid/APKEditor/releases/latest" -) || return 1
@@ -665,6 +672,12 @@ merge_splits() {
 	fi
 	if ! OP=$(java -jar "$TEMP_DIR/apkeditor.jar" merge -i "$bundle" -o "${output}-unsigned" -clean-meta -f 2>&1); then
 		epr "APKEditor error: $OP"
+		rm -f "${output}-unsigned"
+		return 1
+	fi
+	if ! _validate_download_file "${output}-unsigned" "${output}"; then
+		epr "APKEditor produced an invalid merged APK."
+		rm -f "${output}-unsigned"
 		return 1
 	fi
 	# sign the merged stock apk
@@ -674,6 +687,12 @@ merge_splits() {
 		return 1
 	fi
 	rm "${output}.idsig" "${output}-unsigned" 2>/dev/null || :
+	if ! _validate_download_file "$output" "$output" ||
+		! java -jar "$APKSIGNER" verify "$output" >/dev/null 2>&1; then
+		epr "Merged stock APK failed ZIP or signature verification: $output"
+		rm -f "$output"
+		return 1
+	fi
 	return 0
 }
 
@@ -717,10 +736,11 @@ dl_apkmirror() {
 	local url=$1 version=${2// /-} output=$3 arch=$4 dpi=$5 is_bundle=false
 
 	if [ -s "$output" ] && _is_zip_archive "$output"; then return 0; fi
-	if [ -s "${output}.apkm" ] && _is_zip_archive "${output}.apkm"; then
+	if [ -s "${output}.apkm" ] && _validate_apkm_bundle "${output}.apkm"; then
 		merge_splits "${output}.apkm" "$output"
 		return $?
 	fi
+	[ ! -e "${output}.apkm" ] || rm -f "${output}.apkm"
 	rm -f "$output" "${output}.apkm"
 	if [ "$arch" = "arm-v7a" ]; then arch="armeabi-v7a"; fi
 	local resp node app_table apkmname dlurl=""
@@ -747,7 +767,7 @@ dl_apkmirror() {
 
 	if [ "$is_bundle" = true ]; then
 		apkmirror_download "$url" "${output}.apkm" "$download_referer" || return 1
-		if ! _is_zip_archive "${output}.apkm"; then
+		if ! _validate_apkm_bundle "${output}.apkm"; then
 			epr "APKMirror returned invalid bundle content instead of an APKM archive."
 			rm -f "${output}.apkm"
 			return 1
@@ -1120,7 +1140,7 @@ build_reseam() {
 		wpr "Cached stock APK is damaged; removing it: $stock_apk"
 		rm -f "$stock_apk"
 	fi
-	if [ -e "${stock_apk}.apkm" ] && ! _validate_download_file "${stock_apk}.apkm" "${stock_apk}.apkm"; then
+	if [ -e "${stock_apk}.apkm" ] && ! _validate_apkm_bundle "${stock_apk}.apkm"; then
 		wpr "Cached stock APKM is damaged; removing it: ${stock_apk}.apkm"
 		rm -f "${stock_apk}.apkm"
 	fi
