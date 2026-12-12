@@ -111,17 +111,31 @@ def main():
     parser.feed(sys.stdin.read())
     candidates = []
     for index, row in enumerate(parser.rows):
-        badge = norm(" ".join(row["badge"])).upper()
-        if badge != requested_type:
+        row_text = " ".join(row["text"])
+        # Some APKMirror responses move the badge class or wrap its label in
+        # extra spans. The variant row's visible text is the stable signal.
+        if not re.search(r"\\b" + requested_type + r"\\b", row_text, re.IGNORECASE):
             continue
         href = (row["href"] or "").replace("&amp;", "&").strip()
         if not href:
             continue
-        text = " ".join(row["text"])
+        text = row_text
         a, d = arch_score(text, requested_arch), density_score(text, requested_dpi)
         if a >= 0 and d > 0:
             candidates.append(((a, d, -index), urljoin(BASE, href)))
     if not candidates:
+        print(
+            "APKMirror variant selection failed: "
+            f"type={requested_type}, arch={requested_arch or 'all'}, dpi={requested_dpi or 'all'}, "
+            f"rows={len(parser.rows)}",
+            file=sys.stderr,
+        )
+        for index, row in enumerate(parser.rows[:8]):
+            print(
+                f"APKMirror row {index + 1}: text={' '.join(row['text'])[:240]!r}, "
+                f"href={row['href']!r}",
+                file=sys.stderr,
+            )
         raise SystemExit(1)
     candidates.sort(key=lambda item: item[0], reverse=True)
     print(candidates[0][1])
