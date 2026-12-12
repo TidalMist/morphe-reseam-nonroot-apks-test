@@ -66,6 +66,12 @@ _validate_download_file "$WORK/valid-cmpr" "cmpr"
 cp "$WORK/valid.apk" "$TEMP_DIR/cached.apk"
 _req "file://$WORK/does-not-exist.apk" "$TEMP_DIR/cached.apk"
 
+# A different but structurally valid ZIP must fail the cached SHA-256 sidecar.
+make_zip "$WORK/other" "other-valid.apk" "different valid archive"
+cp "$WORK/other-valid.apk" "$TEMP_DIR/cached.apk"
+_req "file://$WORK/valid.apk" "$TEMP_DIR/cached.apk"
+cmp -s "$WORK/valid.apk" "$TEMP_DIR/cached.apk"
+
 # A corrupt cached file is discarded and atomically replaced by a valid download.
 printf 'truncated zip' >"$TEMP_DIR/cached.apk"
 _req "file://$WORK/valid.apk" "$TEMP_DIR/cached.apk"
