@@ -24,9 +24,9 @@ chmod +x "$HTMLQ"
 variant_fixture="$WORK/apkmirror-variants.html"
 cat >"$variant_fixture" <<'HTML'
 <div class="variants-table">
-  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>nodpi</span><a class="accent_color" href="/bundle-arm64/">bundle</a></div>
+  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>nodpi</span><a href="/bundle-arm64/" class="accent_color">bundle</a></div>
   <div class="table-row"><span class="apkm-badge">APK</span><span>arm64-v8a</span><span>nodpi</span><a class="accent_color" href="/apk-arm64/">apk</a></div>
-  <div class="table-row"><span class="apkm-badge">APK</span><span>armeabi-v7a</span><span>nodpi</span><a class="accent_color" href="/apk-arm/">apk</a></div>
+  <div class="table-row"><span class="apkm-badge">APK</span><span>armeabi-v7a</span><span>nodpi</span><a href="/apk-arm/" class="accent_color">apk</a></div>
 </div>
 HTML
 variant_html=$(cat "$variant_fixture")
