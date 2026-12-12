@@ -58,9 +58,9 @@ jobs:
           path: |
             temp
             module/bin
-          key: build-downloads-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          key: build-downloads-v3-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
           restore-keys: |
-            build-downloads-v2-${{ runner.os }}-${{ runner.arch }}-
+            build-downloads-v3-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Validate shell syntax
         run: |
