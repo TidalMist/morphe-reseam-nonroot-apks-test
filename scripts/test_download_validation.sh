@@ -30,9 +30,12 @@ cat >"$variant_fixture" <<'HTML'
 </div>
 HTML
 variant_html=$(cat "$variant_fixture")
-[ "$(apkmirror_search "$variant_html" nodpi arm64-v8a APK)" = "https://www.apkmirror.com/apk-arm64/" ]
-[ "$(apkmirror_search "$variant_html" nodpi arm64-v8a BUNDLE)" = "https://www.apkmirror.com/bundle-arm64/" ]
-[ "$(apkmirror_search "$variant_html" nodpi armeabi-v7a APK)" = "https://www.apkmirror.com/apk-arm/" ]
+selected_apk=$(apkmirror_search "$variant_html" nodpi arm64-v8a APK) || { echo "APK variant selection failed" >&2; exit 1; }
+selected_bundle=$(apkmirror_search "$variant_html" nodpi arm64-v8a BUNDLE) || { echo "APKM variant selection failed" >&2; exit 1; }
+selected_arm=$(apkmirror_search "$variant_html" nodpi armeabi-v7a APK) || { echo "ARM variant selection failed" >&2; exit 1; }
+[ "$selected_apk" = "https://www.apkmirror.com/apk-arm64/" ] || { echo "Unexpected APK URL: $selected_apk" >&2; exit 1; }
+[ "$selected_bundle" = "https://www.apkmirror.com/bundle-arm64/" ] || { echo "Unexpected APKM URL: $selected_bundle" >&2; exit 1; }
+[ "$selected_arm" = "https://www.apkmirror.com/apk-arm/" ] || { echo "Unexpected ARM URL: $selected_arm" >&2; exit 1; }
 if apkmirror_search "$variant_html" nodpi x86 APK; then
   echo "APKMirror returned a variant for an unavailable ABI" >&2
   exit 1
