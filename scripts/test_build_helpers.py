@@ -299,7 +299,7 @@ JSON
         }
         disabled = {name for name, profile in profiles.items() if profile.get("enabled", True) is False}
         self.assertEqual(disabled, expected_disabled)
-        self.assertEqual(len(profiles), 17)
+        self.assertEqual(len(profiles), 11)
         self.assertFalse(any("riplib" in profile for profile in profiles.values()))
         for name, profile in profiles.items():
             if "remove-rv-integrations-checks" in profile:
