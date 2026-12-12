@@ -1289,7 +1289,17 @@ _check_stock_source_signature() {
 	_write_download_digest "$stock_apk"
 }
 
-build_reseam() {
+# Log the original APKMirror artifact (not the patched or merged build output).
+# APKM provenance is based on the original bundle and its signed base.apk.
+_log_apkmirror_stock_source() {
+	local stock_apk=$1 origin=$2 source_file size sha signer temp_dir parts
+	if [ -s "${stock_apk}.apkm" ]; then
+		source_file="${stock_apk}.apkm"
+		_validate_apkm_bundle "$source_file" || {
+			epr "Cannot log APKMirror source: APKM bundle failed structural validation."
+			return 1
+		}
+		parts=$(unzip -Z1 "$source_file" 2>/dev/null | grep -Ec '\\.apk
 	eval "declare -A args=${1#*=}"
 	local version="" pkg_name=""
 	local version_mode=${args[version]} app_name=${args[app_name]}
@@ -1414,6 +1424,548 @@ build_reseam() {
 			epr "Stock APK not found ($stock_apk)"
 			return 1
 		fi
+	fi
+
+	local sig_op
+	if [ -f "${stock_apk}.apkm" ]; then
+		rm -rf "${stock_apk}-zip" || :
+		unzip -j "${stock_apk}.apkm" -d "${stock_apk}-zip" >/dev/null || return 1
+		if ! sig_op=$(check_sig "${stock_apk}-zip/base.apk" "$pkg_name" 2>&1); then
+			epr "Not building ${table}, stock APK signature mismatch: $sig_op"
+			rm -rf "${stock_apk}-zip"
+			return 1
+		fi
+		rm -rf "${stock_apk}-zip" || :
+	else
+		if ! sig_op=$(check_sig "$stock_apk" "$pkg_name" 2>&1); then
+			epr "Not building ${table}, stock APK signature mismatch: $sig_op"
+			return 1
+		fi
+	fi
+
+	log "${table}: ${version}"
+	local patcher_args=() catalog_file
+	catalog_file=$(reseam_catalog "${args[cli]}" "${args[reseam_meta_file]}") || return 1
+	reseam_selection_args "$catalog_file" "${args[included_patches]}" "${args[excluded_patches]}" "${args[exclusive_patches]}" "${args[reseam_options_file]-}" patcher_args || return 1
+
+	case "$arch" in
+		arm64-v8a) patcher_args+=(--abi arm64-v8a) ;;
+		arm-v7a) patcher_args+=(--abi armeabi-v7a) ;;
+		x86_64) patcher_args+=(--abi x86_64) ;;
+		x86) patcher_args+=(--abi x86) ;;
+	esac
+
+	while IFS= read -r custom_arg; do
+		[ -n "$custom_arg" ] && patcher_args+=("$custom_arg")
+	done < <(jq -r '.[]' <<<"${args[reseam_args]}")
+	reseam_validate_cli_args "$catalog_file" "${patcher_args[@]}" || return 1
+
+	local patched_apk="${TEMP_DIR}/${app_name_l}-${rv_brand_f}-${version_f}-${arch_f}.apk"
+	local apk_output="${BUILD_DIR}/${app_name_l}-${arch_f}-${rv_brand_f}.apk"
+	if ! patch_apk "$stock_apk" "$patched_apk" "" "${args[cli]}" "" reseam "${args[reseam_meta_file]}" "${patcher_args[@]}"; then
+		epr "Building '${table}' failed."
+		return 1
+	fi
+	if ! publish_patched_apk "$patched_apk" "$app_name_l" "$rv_brand_f" "$arch_group" "$arch" "$pkg_name" true "${args[output_package_name]-}"; then
+		epr "APK post-processing failed for '${table}'."
+		return 1
+	fi
+	pr "Built ${table} (non-root) with Reseam."
+}
+
+build_rv() {
+	eval "declare -A args=${1#*=}"
+	if [ "${args[patcher]-revanced-morphe}" = reseam ]; then
+		build_reseam "$1"
+		return $?
+	fi
+	local version="" pkg_name=""
+	local mode_arg=${args[build_mode]} version_mode=${args[version]}
+	local app_name=${args[app_name]}
+	local app_name_l=${app_name,,}
+	app_name_l=${app_name_l// /-}
+	local table=${args[table]}
+	local dl_from=${args[dl_from]}
+	local arch=${args[arch]}
+	local arch_group=${args[arch_group]-${args[arch]}}
+	local arch_f="${arch// /}"
+
+	local p_patcher_args=()
+	if [ "${args[excluded_patches]}" ]; then p_patcher_args+=("$(join_args "${args[excluded_patches]}" -d)"); fi
+	if [ "${args[included_patches]}" ]; then p_patcher_args+=("$(join_args "${args[included_patches]}" -e)"); fi
+	[ "${args[exclusive_patches]}" = true ] && p_patcher_args+=("--exclusive")
+
+	local tried_dl=()
+	if [ "${args[pkg_name]}" ]; then
+		pkg_name="${args[pkg_name]}"
+	else
+		for dl_p in "${DL_SRCS[@]}"; do
+			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
+			if ! get_"${dl_p}"_resp "${args[${dl_p}_dlurl]}" || ! pkg_name=$(get_"${dl_p}"_pkg_name); then
+				args[${dl_p}_dlurl]=""
+				epr "ERROR: Could not find ${table} in ${dl_p}"
+				continue
+			fi
+			tried_dl+=("$dl_p")
+			dl_from=$dl_p
+			break
+		done
+	fi
+
+	if [ -z "$pkg_name" ]; then
+		epr "empty pkg name, not building ${table}."
+		return 1
+	fi
+	pr "Package name of '${table}' is '$pkg_name'"
+	local list_patches
+
+	local is_experimental="false"
+	if [ "$version_mode" = "experimental" ]; then is_experimental="true"; fi
+	list_patches=$(patches_list "$cli_jar" "$patches_jar" "$pkg_name" "$is_experimental") || return 1
+	local get_latest_ver=false
+	if isoneof "$version_mode" "auto" "experimental"; then
+		if ! version=$(get_patch_last_supported_ver "$list_patches" "$pkg_name" "${args[included_patches]}" "$is_experimental"); then
+			epr "get_patch_last_supported_ver failed '$list_patches'"
+			return 1
+		elif [ -z "$version" ]; then get_latest_ver="true"; fi
+	elif [ "$version_mode" = "latest" ]; then
+		get_latest_ver="true"
+		p_patcher_args+=("-f")
+	else
+		version=$version_mode
+		p_patcher_args+=("-f")
+	fi
+	if [ $get_latest_ver = "true" ]; then
+		if ! isoneof "$dl_from" "${tried_dl[@]}"; then
+			if ! get_"${dl_from}"_resp "${args[${dl_from}_dlurl]}"; then
+				abort "ERROR: Could not get '${table}' from '${dl_from}'"
+			fi
+		fi
+		pkgvers=$(get_"${dl_from}"_vers)
+		version=$(get_highest_ver <<<"$pkgvers") || version=$(head -1 <<<"$pkgvers")
+	fi
+	if [ -z "$version" ]; then
+		epr "empty version, not building ${table}."
+		return 1
+	fi
+
+	if [ "$mode_arg" = module ]; then
+		build_mode_arr=(module)
+	elif [ "$mode_arg" = apk ]; then
+		build_mode_arr=(apk)
+	elif [ "$mode_arg" = both ]; then
+		build_mode_arr=(apk module)
+	fi
+
+	pr "Choosing version '${version}' for ${table}"
+	local version_f=${version// /}
+	version_f=${version_f#v}
+	local stock_apk="${TEMP_DIR}/${pkg_name}-${version_f}-${arch_f}.apk"
+	local stock_source_origin=cached
+	if [ -e "$stock_apk" ] && ! _validate_download_file "$stock_apk" "$stock_apk"; then
+		wpr "Cached stock APK is damaged; removing it: $stock_apk"
+		rm -f "$stock_apk"
+	fi
+	if [ -e "${stock_apk}.apkm" ] && ! _validate_apkm_bundle "${stock_apk}.apkm"; then
+		wpr "Cached stock APKM is damaged; removing it: ${stock_apk}.apkm"
+		rm -f "${stock_apk}.apkm"
+	fi
+	if [ ! -f "$stock_apk" ] && [ -s "${stock_apk}.apkm" ]; then
+		merge_splits "${stock_apk}.apkm" "$stock_apk" || return 1
+	fi
+	if [ -f "$stock_apk" ] || [ -f "${stock_apk}.apkm" ]; then
+		if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+			wpr "Cached stock package failed signature validation; downloading it again: $stock_apk"
+			rm -f "$stock_apk" "${stock_apk}.apkm"
+		fi
+	fi
+	if [ ! -f "$stock_apk" ]; then
+		stock_source_origin=downloaded
+		for dl_p in "${DL_SRCS[@]}"; do
+			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
+			pr "Downloading '${table}' from '${dl_p}'"
+			if ! isoneof "$dl_p" "${tried_dl[@]}"; then
+				if ! get_"${dl_p}"_resp "${args[${dl_p}_dlurl]}"; then
+					epr "ERROR: Could not get '${table}' from '${dl_p}'"
+					continue
+				fi
+			fi
+			if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver"; then
+				epr "ERROR: Could not download '${table}' from '${dl_p}' with version '${version}', arch '${arch}', dpi '${args[dpi]}'"
+				continue
+			fi
+			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+				wpr "Downloaded stock package failed signature validation from '${dl_p}'; retrying this source once."
+				rm -f "$stock_apk" "${stock_apk}.apkm"
+				if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver" ||
+					! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+					epr "Stock package from '${dl_p}' failed validation after retry."
+					rm -f "$stock_apk" "${stock_apk}.apkm"
+					continue
+				fi
+			fi
+			break
+		done
+		if [ ! -f "$stock_apk" ]; then
+			epr "Stock apk not found ($stock_apk)"
+			return 1
+		fi
+	fi
+
+	if [ "$dl_from" = apkmirror ]; then
+		_log_apkmirror_stock_source "$stock_apk" "$stock_source_origin" || return 1
+	fi
+
+	local sig_op
+	if [ -f "${stock_apk}.apkm" ]; then
+		rm -rf "${stock_apk}-zip" || :
+		unzip -j "${stock_apk}.apkm" -d "${stock_apk}-zip" >/dev/null || return 1
+		local a="${stock_apk}-zip/base.apk"
+		if ! sig_op=$(check_sig "$a" "$pkg_name" 2>&1); then
+			epr "Not building $table, apk signature mismatch '$a': $sig_op"
+			return 1
+		fi
+		rm -rf "${stock_apk}-zip" || :
+	else
+		if ! sig_op=$(check_sig "$stock_apk" "$pkg_name" 2>&1); then
+			epr "Not building $table, apk signature mismatch '$stock_apk': $sig_op"
+			return 1
+		fi
+	fi
+	log "${table}: ${version}"
+	if [ "${args[patcher_args]}" ]; then p_patcher_args+=("${args[patcher_args]}"); fi
+
+	local branding_patch
+	branding_patch=$(grep "^Name: " <<<"$list_patches" | grep -i "custom branding" || :) branding_patch=${branding_patch#*: }
+	if [[ ${p_patcher_args[*]} =~ $branding_patch ]]; then
+		branding_patch=""
+	fi
+
+	local microg_patch
+	microg_patch=$(grep "^Name: " <<<"$list_patches" | grep -i "gmscore\|microg" || :) microg_patch=${microg_patch#*: }
+	if [ -n "$microg_patch" ] && [[ ${p_patcher_args[*]} =~ $microg_patch ]]; then
+		wpr "Cannot include/exclude microg patch as that's done by rvmm builder automatically."
+		p_patcher_args=("${p_patcher_args[@]//-[ei] ${microg_patch}/}")
+	fi
+
+	local patcher_args patched_apk build_mode
+	local rv_brand_f=${args[rv_brand],,}
+	rv_brand_f=${rv_brand_f// /-}
+	for build_mode in "${build_mode_arr[@]}"; do
+		patcher_args=("${p_patcher_args[@]}")
+		pr "Building '${table}' in '$build_mode' mode"
+		if [ -n "$microg_patch" ]; then
+			patched_apk="${TEMP_DIR}/${app_name_l}-${rv_brand_f}-${version_f}-${arch_f}-${build_mode}.apk"
+		else
+			patched_apk="${TEMP_DIR}/${app_name_l}-${rv_brand_f}-${version_f}-${arch_f}.apk"
+		fi
+
+		if [ "$build_mode" = "apk" ]; then
+			if [ -n "$microg_patch" ]; then
+				patcher_args+=("-e \"${microg_patch}\"")
+			fi
+		elif [ "$build_mode" = "module" ]; then
+			if [ -n "$microg_patch" ]; then
+				patcher_args+=("-d \"${microg_patch}\"")
+			fi
+			if [ -n "$branding_patch" ]; then
+				patcher_args+=("-d \"${branding_patch}\"")
+			fi
+		else
+			abort unreachable
+		fi
+
+		if [ "${args[enable_update_checks]}" = "true" ] && [ "$build_mode" = "apk" ] &&
+			[ -n "${GITHUB_REPOSITORY-}" ] && [ -n "${NEXT_VER_CODE-}" ]; then
+			local p="$TEMP_DIR/jhc-update-check.mpp"
+			if [ ! -f $p ]; then
+				local resp dlurl
+				resp=$(gh_req "https://api.github.com/repos/j-hc/morphe-jhc-update-check-patch/releases/latest" -) || return 1
+				dlurl=$(jq -e -r '.assets[0] | .browser_download_url' <<<"$resp") || return 1
+				gh_dl $p "$dlurl" >/dev/null || return 1
+			fi
+			patcher_args+=("-p '$p'")
+			patcher_args+=("-e 'j-hc Update Check'")
+			patcher_args+=("-e 'j-hc Update Check Res' -OcurrentTag='\"${NEXT_VER_CODE}\"' -OupdateRepo='\"${GITHUB_REPOSITORY}\"'")
+		fi
+
+		if grep -Fq -- '--striplibs' <<<"$(java 2>&1 -jar "$cli_jar" patch)"; then
+			# bug in --striplibs ?
+			if [ "$build_mode" = "module" ]; then
+				patcher_args+=("--striplibs mips")
+			else
+				if [ "$arch" = "arm64-v8a" ]; then
+					patcher_args+=("--striplibs arm64-v8a")
+				elif [ "$arch" = "arm-v7a" ]; then
+					patcher_args+=("--striplibs armeabi-v7a")
+				elif [ "$arch" = "x86" ]; then
+					patcher_args+=("--striplibs x86")
+				elif [ "$arch" = "x86_64" ]; then
+					patcher_args+=("--striplibs x86_64")
+				#else
+					#patcher_args+=("--striplibs arm64-v8a,armeabi-v7a")
+				fi
+			fi
+		fi
+
+		local apk_output="${BUILD_DIR}/${app_name_l}-${rv_brand_f}-v${version_f}-${arch_f}.apk"
+		if [ "${NORB:-}" != true ] || { [ ! -f "$patched_apk" ] && [ ! -f "$apk_output" ]; }; then
+			if ! patch_apk "$stock_apk" "$patched_apk" "${patcher_args[*]}" "${args[cli]}" "${args[ptjar]}"; then
+				epr "Building '${table}' failed!"
+				return 1
+			fi
+		fi
+		if [ "$build_mode" = apk ]; then
+			#if [ "${NORB:-}" != true ] || { [ ! -f "$patched_apk" ] && [ ! -f "$apk_output" ]; }; then
+				#mv -f "$patched_apk" "$apk_output"
+			#else
+				#cp -f "$patched_apk" "$apk_output"
+			#fi
+			if ! publish_patched_apk "$patched_apk" "$app_name_l" "$rv_brand_f" "$arch_group" "$arch" "$pkg_name" true "${args[output_package_name]-}"; then
+				epr "APK post-processing failed for '${table}'."
+				return 1
+			fi
+			pr "Built ${table} (non-root)."
+			continue
+		fi
+		local base_template
+		base_template=$(mktemp -d -p "$TEMP_DIR")
+		cp -a $MODULE_TEMPLATE_DIR/. "$base_template"
+		local upj="${table,,}-update.json"
+
+		module_config "$base_template" "$pkg_name" "$version" "$arch"
+
+		local patches_ver="${patches_jar##*-}"
+		module_prop \
+			"${args[module_prop_name]}" \
+			"${app_name} ${args[rv_brand]}" \
+			"${version} (patches ${patches_ver})" \
+			"${app_name} ${args[rv_brand]} module" \
+			"https://raw.githubusercontent.com/${GITHUB_REPOSITORY-}/update/${upj}" \
+			"$base_template"
+
+		local module_output="${app_name_l}-${rv_brand_f}-module-v${version_f}-${arch_f}.zip"
+		pr "Packing module ${table}"
+		cp -f "$patched_apk" "${base_template}/base.apk"
+
+		if [ "${args[include_stock]}" != "disable" ]; then
+			mkdir -p "${base_template}/stock/"
+			if [ "${args[include_stock]}" = "merged" ]; then
+				cp -f "$stock_apk" "${base_template}/stock/base.apk"
+			elif [ "${args[include_stock]}" = "split" ]; then
+				if [ ! -f "${stock_apk}.apkm" ]; then
+					epr "Cannot include as 'split' because stock apk of $table_name is not a bundle"
+					return 1
+				fi
+				if [ "$arch" = "arm64-v8a" ]; then
+					unzip -j "${stock_apk}.apkm" '*.apk' -x '*x86_64.apk' -x '*x86.apk' -x '*armeabi_v7a.apk' -d "${base_template}/stock/" >/dev/null 2>&1
+				elif [ "$arch" = "arm-v7a" ]; then
+					unzip -j "${stock_apk}.apkm" '*.apk' -x '*x86_64.apk' -x '*x86.apk' -x '*arm64_v8a.apk' -d "${base_template}/stock/" >/dev/null 2>&1
+				elif [ "$arch" = "x86" ]; then
+					unzip -j "${stock_apk}.apkm" '*.apk' -x '*x86_64.apk' -x '*arm64_v8a.apk' -x '*armeabi_v7a.apk' -d "${base_template}/stock/" >/dev/null 2>&1
+				elif [ "$arch" = "x86_64" ]; then
+					unzip -j "${stock_apk}.apkm" '*.apk' -x '*x86.apk' -x '*arm64_v8a.apk' -x '*armeabi_v7a.apk' -d "${base_template}/stock/" >/dev/null 2>&1
+				else
+					unzip -j "${stock_apk}.apkm" '*.apk' -x '*x86_64.apk' -x '*x86.apk' -d "${base_template}/stock/" >/dev/null 2>&1
+				fi
+			fi
+		fi
+
+		pushd >/dev/null "$base_template" || abort "Module template dir not found"
+		zip -"$COMPRESSION_LEVEL" -FSqr "${CWD}/${BUILD_DIR}/${module_output}" .
+		popd >/dev/null || :
+		pr "Built ${table} (root): '${BUILD_DIR}/${module_output}'"
+	done
+}
+
+list_args() { tr -d '\t\r' <<<"$1" | tr -s ' ' | sed 's/" "/"\n"/g' | sed 's/\([^"]\)"\([^"]\)/\1'\''\2/g' | grep -v '^$' || :; }
+join_args() { list_args "$1" | sed "s/^/${2} /" | paste -sd " " - || :; }
+
+module_config() {
+	local ma=""
+	if [ "$4" = "arm64-v8a" ]; then
+		ma="arm64"
+	elif [ "$4" = "arm-v7a" ]; then
+		ma="arm"
+	fi
+	echo "PKG_NAME=$2
+PKG_VER=$3
+MODULE_ARCH=$ma" >"$1/config"
+}
+module_prop() {
+	echo "id=${1}
+name=${2}
+version=v${3}
+versionCode=${NEXT_VER_CODE}
+author=j-hc
+description=${4}" >"${6}/module.prop"
+
+	if [ "$ENABLE_MODULE_UPDATE" = true ]; then echo "updateJson=${5}" >>"${6}/module.prop"; fi
+}
+
+
+# Shared Reseam and APK publishing helpers.
+source "${CWD}/lib/patch-format.sh"
+source "${CWD}/lib/reseam.sh"
+source "${CWD}/lib/apk.sh"
+ || true)
+		temp_dir=$(mktemp -d "${TEMP_DIR}/apkmirror-source.XXXXXX") || return 1
+		if ! unzip -qq "$source_file" '*.apk' -d "$temp_dir" || [ ! -s "$temp_dir/base.apk" ]; then
+			rm -rf "$temp_dir"
+			epr "Cannot log APKMirror source: APKM base.apk could not be extracted."
+			return 1
+		fi
+		signer=$(_apksigner_output_certificate_sha256 "$(java -jar "$APKSIGNER" verify --verbose --print-certs "$temp_dir/base.apk" 2>&1)")
+		rm -rf "$temp_dir"
+		[ -n "$signer" ] || { epr "Cannot log APKMirror source: APKM base.apk signer is unavailable."; return 1; }
+		size=$(stat -c '%s' "$source_file" 2>/dev/null || echo unknown)
+		sha=$(sha256sum "$source_file" | awk '{print $1}') || return 1
+		pr "APKMirror source confirmed: APKM split bundle ($origin); size=${size} bytes; APK components=${parts}; bundle_sha256=${sha}; base_signer_sha256=${signer}; signature=verified."
+	else
+		source_file=$stock_apk
+		_validate_download_file "$source_file" "$source_file" || {
+			epr "Cannot log APKMirror source: standalone APK failed ZIP validation."
+			return 1
+		}
+		signer=$(_apksigner_output_certificate_sha256 "$(java -jar "$APKSIGNER" verify --verbose --print-certs "$source_file" 2>&1)")
+		[ -n "$signer" ] || { epr "Cannot log APKMirror source: standalone APK signer is unavailable."; return 1; }
+		size=$(stat -c '%s' "$source_file" 2>/dev/null || echo unknown)
+		sha=$(sha256sum "$source_file" | awk '{print $1}') || return 1
+		pr "APKMirror source confirmed: standalone APK ($origin); size=${size} bytes; apk_sha256=${sha}; signer_sha256=${signer}; signature=verified."
+	fi
+}
+
+build_reseam() {
+	eval "declare -A args=${1#*=}"
+	local version="" pkg_name=""
+	local version_mode=${args[version]} app_name=${args[app_name]}
+	local app_name_l=${app_name,,}
+	app_name_l=${app_name_l// /-}
+	local table=${args[table]} arch=${args[arch]} arch_f=${args[arch]// /}
+	local arch_group=${args[arch_group]-${args[arch]}}
+	local rv_brand_f=${args[rv_brand],,}
+	rv_brand_f=${rv_brand_f// /-}
+	local dl_from=${args[dl_from]-}
+	local tried_dl=()
+
+	if [ "${args[build_mode]}" != apk ]; then
+		epr "Reseam profiles currently support build-mode = \"apk\" only."
+		return 1
+	fi
+
+	if [ "${args[pkg_name]}" ]; then
+		pkg_name="${args[pkg_name]}"
+	else
+		for dl_p in "${DL_SRCS[@]}"; do
+			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
+			if ! get_"${dl_p}"_resp "${args[${dl_p}_dlurl]}" || ! pkg_name=$(get_"${dl_p}"_pkg_name); then
+				args[${dl_p}_dlurl]=""
+				epr "ERROR: Could not find ${table} in ${dl_p}"
+				continue
+			fi
+			tried_dl+=("$dl_p")
+			dl_from=$dl_p
+			break
+		done
+	fi
+	if [ -z "$pkg_name" ]; then
+		epr "empty package name, not building ${table}."
+		return 1
+	fi
+	pr "Package name of '${table}' is '$pkg_name'"
+
+	local get_latest_ver=false
+	case "$version_mode" in
+		auto)
+			version=$(reseam_supported_version "${args[reseam_meta_file]}" "$pkg_name")
+			if [ -z "$version" ]; then
+				epr "No supported version for '$pkg_name' was found in the Reseam release index."
+				return 1
+			fi
+			;;
+		latest)
+			get_latest_ver=true
+			;;
+		experimental)
+			epr "Reseam does not support version='experimental'. Use version='auto' or specify a version."
+			return 1
+			;;
+		*)
+			version=$version_mode
+			;;
+	esac
+	if [ "$get_latest_ver" = true ]; then
+		if ! isoneof "$dl_from" "${tried_dl[@]}"; then
+			if ! get_"${dl_from}"_resp "${args[${dl_from}_dlurl]}"; then
+				abort "ERROR: Could not get '${table}' from '${dl_from}'"
+			fi
+		fi
+		local pkgvers
+		pkgvers=$(get_"${dl_from}"_vers)
+		version=$(get_highest_ver <<<"$pkgvers") || version=$(head -1 <<<"$pkgvers")
+	fi
+	if [ -z "$version" ]; then
+		epr "empty version, not building ${table}."
+		return 1
+	fi
+
+	pr "Choosing version '${version}' for ${table}"
+	local version_f=${version// /}
+	version_f=${version_f#v}
+	local stock_apk="${TEMP_DIR}/${pkg_name}-${version_f}-${arch_f}.apk"
+	local stock_source_origin=cached
+	if [ -e "$stock_apk" ] && ! _validate_download_file "$stock_apk" "$stock_apk"; then
+		wpr "Cached stock APK is damaged; removing it: $stock_apk"
+		rm -f "$stock_apk"
+	fi
+	if [ -e "${stock_apk}.apkm" ] && ! _validate_apkm_bundle "${stock_apk}.apkm"; then
+		wpr "Cached stock APKM is damaged; removing it: ${stock_apk}.apkm"
+		rm -f "${stock_apk}.apkm"
+	fi
+	if [ ! -f "$stock_apk" ] && [ -s "${stock_apk}.apkm" ]; then
+		merge_splits "${stock_apk}.apkm" "$stock_apk" || return 1
+	fi
+	if [ -f "$stock_apk" ] || [ -f "${stock_apk}.apkm" ]; then
+		if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+			wpr "Cached stock package failed signature validation; downloading it again: $stock_apk"
+			rm -f "$stock_apk" "${stock_apk}.apkm"
+		fi
+	fi
+	if [ ! -f "$stock_apk" ]; then
+		stock_source_origin=downloaded
+		for dl_p in "${DL_SRCS[@]}"; do
+			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
+			pr "Downloading '${table}' from '${dl_p}'"
+			if ! isoneof "$dl_p" "${tried_dl[@]}"; then
+				if ! get_"${dl_p}"_resp "${args[${dl_p}_dlurl]}"; then
+					epr "ERROR: Could not get '${table}' from '${dl_p}'"
+					continue
+				fi
+			fi
+			if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver"; then
+				epr "ERROR: Could not download '${table}' from '${dl_p}' with version '${version}', arch '${arch}', dpi '${args[dpi]}'"
+				continue
+			fi
+			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+				wpr "Downloaded stock package failed signature validation from '${dl_p}'; retrying this source once."
+				rm -f "$stock_apk" "${stock_apk}.apkm"
+				if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver" ||
+					! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+					epr "Stock package from '${dl_p}' failed validation after retry."
+					rm -f "$stock_apk" "${stock_apk}.apkm"
+					continue
+				fi
+			fi
+			break
+		done
+		if [ ! -f "$stock_apk" ]; then
+			epr "Stock APK not found ($stock_apk)"
+			return 1
+		fi
+	fi
+
+	if [ "$dl_from" = apkmirror ]; then
+		_log_apkmirror_stock_source "$stock_apk" "$stock_source_origin" || return 1
 	fi
 
 	local sig_op
