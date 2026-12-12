@@ -10,6 +10,17 @@ TEMP_DIR="$WORK/cache"
 mkdir -p "$TEMP_DIR"
 trap 'rm -rf "$WORK"' EXIT
 
+# APKMirror can list a standalone APK while explicitly disabling its download.
+# In that case the downloader must skip APK and continue to the available BUNDLE.
+if ! apkmirror_apk_download_blocked '<p>cannot offer a direct APK download for this app right now</p>'; then
+  echo "APKMirror direct-download restriction was not detected" >&2
+  exit 1
+fi
+if apkmirror_apk_download_blocked '<a class="downloadButton" href="/download/">Download APK</a>'; then
+  echo "APKMirror incorrectly marked a normal download page as blocked" >&2
+  exit 1
+fi
+
 # Exercise APKMirror variant selection without network access.
 HTMLQ="$WORK/htmlq"
 cat >"$HTMLQ" <<'HTMLQ_STUB'

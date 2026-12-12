@@ -804,6 +804,13 @@ apkmirror_search() {
 }
 # Select the correct APKMirror download page for the requested artifact.
 # APK uses forcebaseapk; APKM uses the normal split-bundle button.
+# APKMirror may list an APK variant while explicitly disabling direct downloads.
+# Detect that page-level restriction before attempting the APK download so the
+# caller can move on to the available signed APKM bundle.
+apkmirror_apk_download_blocked() {
+	grep -Eiq 'cannot offer a direct APK download|direct APK download[^[:alnum:]]*(is )?not available|direct download[^[:alnum:]]*(is )?not available' <<<"$1"
+}
+
 apkmirror_download_button() {
 	local page_html=$1 artifact_type=$2 href
 	while IFS= read -r href; do
@@ -874,6 +881,10 @@ dl_apkmirror() {
 			}
 			pr "APKMirror selected $type variant: $candidate_url"
 			candidate_resp=$(apkmirror_req "$candidate_url" -) || continue
+			if [ "$type" = "APK" ] && apkmirror_apk_download_blocked "$candidate_resp"; then
+				wpr "APKMirror lists this APK but has disabled its direct download; trying BUNDLE instead."
+				continue
+			fi
 			# Do not confuse the generic page button with the base-APK/APKM choice.
 			download_referer=$(apkmirror_download_button "$candidate_resp" "$type") || continue
 			candidate_page=$(apkmirror_req "$download_referer" -) || continue
