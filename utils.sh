@@ -1112,19 +1112,37 @@ check_sig() {
 }
 
 _check_stock_source_signature() {
-	local stock_apk=$1 pkg_name=$2 temp_dir sig
+	local stock_apk=$1 pkg_name=$2 temp_dir apk base_sig current_sig entry
 	if [ -s "${stock_apk}.apkm" ]; then
 		_validate_apkm_bundle "${stock_apk}.apkm" || return 1
 		temp_dir=$(mktemp -d "${TEMP_DIR}/stock-signature.XXXXXX") || return 1
-		if ! unzip -j -qq "${stock_apk}.apkm" base.apk -d "$temp_dir" >/dev/null 2>&1 ||
+		if ! unzip -qq "${stock_apk}.apkm" '*.apk' -d "$temp_dir" ||
 			[ ! -s "$temp_dir/base.apk" ]; then
 			rm -rf "$temp_dir"
 			return 1
 		fi
-		sig=$(check_sig "$temp_dir/base.apk" "$pkg_name" 2>&1) || {
+		check_sig "$temp_dir/base.apk" "$pkg_name" >/dev/null 2>&1 || {
 			rm -rf "$temp_dir"
 			return 1
 		}
+		base_sig=$(java -jar "$APKSIGNER" verify --print-certs "$temp_dir/base.apk" 2>/dev/null |
+			awk '/Signer #[0-9]+ certificate SHA-256 digest:/ { value=$NF } END { print value }')
+		if [ -z "$base_sig" ]; then
+			rm -rf "$temp_dir"
+			return 1
+		fi
+		while IFS= read -r -d '' apk; do
+			check_sig "$apk" "$pkg_name" >/dev/null 2>&1 || {
+				rm -rf "$temp_dir"
+				return 1
+			}
+			current_sig=$(java -jar "$APKSIGNER" verify --print-certs "$apk" 2>/dev/null |
+				awk '/Signer #[0-9]+ certificate SHA-256 digest:/ { value=$NF } END { print value }')
+			if [ -z "$current_sig" ] || [ "$current_sig" != "$base_sig" ]; then
+				rm -rf "$temp_dir"
+				return 1
+			fi
+		done < <(find "$temp_dir" -type f -name '*.apk' -print0)
 		rm -rf "$temp_dir"
 		return 0
 	fi
