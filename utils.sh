@@ -811,7 +811,7 @@ apkmirror_search() {
 	rows=$(printf '%s' "$variant_html" | tr '\n' ' ' | sed 's/<div[^>]*class="[^"]*table-row[^"]*"/\n&/g')
 	[ -n "$rows" ] || return 1
 
-	filtered_rows=$(printf '%s\n' "$rows" | grep -iP "apkm-badge[^>]*>\\s*${apk_bundle}\\s*<" || :)
+	filtered_rows=$(printf '%s\n' "$rows" | grep -iP "apkm-badge[^>]*>\s*${apk_bundle}\s*<" || :)
 	[ -n "$filtered_rows" ] || return 1
 
 	# Prefer the requested ABI, but allow universal/noarch and the common
@@ -843,7 +843,7 @@ apkmirror_search() {
 		filtered_rows=$dpi_rows
 	fi
 
-	href=$(printf '%s\n' "$filtered_rows" | grep -oP 'accent_color[^>]*href="\\K[^"]+' | head -1)
+	href=$(printf '%s\n' "$filtered_rows" | grep -oP 'accent_color[^>]*href="\K[^"]+' | head -1)
 	[ -n "$href" ] || return 1
 	printf '%s\n' "${href//&amp;/&}"
 	return 0
