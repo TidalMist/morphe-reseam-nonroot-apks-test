@@ -387,7 +387,52 @@ _validate_download_file() {
 			;;
 		jar)
 			unzip -tqq "$file" >/dev/null 2>&1 || return 1
-			unzip -Z1 "$file" 2>/dev/null | grep -Eq '(^|/)META-INF/MANIFEST.MF$|\\.class
+			unzip -Z1 "$file" 2>/dev/null | grep -Eq 'META-INF/MANIFEST.MF|[.]class' || return 1
+			;;
+		json)
+			jq -e 'type == "object" or type == "array"' "$file" >/dev/null 2>&1 || return 1
+			;;
+		cmpr|aapt2-*|htmlq-*|tq-*|reseam-linux-x64)
+			magic=$(head -c 4 "$file" 2>/dev/null | od -An -tx1 | tr -d ' \\n')
+			[ "$magic" = "7f454c46" ] || return 1
+			;;
+		*)
+			if head -c 512 "$file" 2>/dev/null | LC_ALL=C grep -Eiq '^[[:space:]]*<(html|!doctype html)|cloudflare ray id'; then return 1; fi
+			;;
+	esac
+}
+
+_req() {
+	local ip="$1" op="$2"
+	shift 2
+	local dlp lock_fd
+	if [ "$op" != "-" ]; then
+		mkdir -p "$(dirname "$op")" || return 1
+		exec {lock_fd}>"$op.lock" || return 1
+		flock "$lock_fd" || return 1
+		if _validate_download_file "$op" "$op"; then return 0; fi
+		if [ -e "$op" ]; then
+			wpr "Cached file failed validation; removing and downloading again: $op"
+			rm -f "$op"
+		fi
+		dlp=$(mktemp "$(dirname "$op")/.$(basename "$op").part.XXXXXX") || return 1
+	else
+		dlp="-"
+	fi
+	if ! curl -L -c "$TEMP_DIR/cookie.txt" -b "$TEMP_DIR/cookie.txt" --connect-timeout 10 --retry 1 --fail -s -S "$@" "$ip" -o "$dlp"; then
+		epr "Request failed: $ip"
+		[ "$dlp" = "-" ] || rm -f "$dlp"
+		return 1
+	fi
+	if [ "$op" != "-" ]; then
+		if ! _validate_download_file "$dlp" "$op"; then
+			epr "Downloaded file failed validation; refusing to cache it: $ip"
+			rm -f "$dlp"
+			return 1
+		fi
+		mv -f "$dlp" "$op" || { rm -f "$dlp"; return 1; }
+	fi
+}
 req() {
 	_req "$1" "$2" \
 		-H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
