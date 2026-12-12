@@ -10,6 +10,34 @@ TEMP_DIR="$WORK/cache"
 mkdir -p "$TEMP_DIR"
 trap 'rm -rf "$WORK"' EXIT
 
+# Exercise APKMirror variant selection without network access.
+HTMLQ="$WORK/htmlq"
+cat >"$HTMLQ" <<'HTMLQ_STUB'
+#!/usr/bin/env bash
+if [ "${1-}" = "div.variants-table" ]; then
+  cat
+else
+  exit 1
+fi
+HTMLQ_STUB
+chmod +x "$HTMLQ"
+variant_fixture="$WORK/apkmirror-variants.html"
+cat >"$variant_fixture" <<'HTML'
+<div class="variants-table">
+  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>nodpi</span><a class="accent_color" href="/bundle-arm64/">bundle</a></div>
+  <div class="table-row"><span class="apkm-badge">APK</span><span>arm64-v8a</span><span>nodpi</span><a class="accent_color" href="/apk-arm64/">apk</a></div>
+  <div class="table-row"><span class="apkm-badge">APK</span><span>armeabi-v7a</span><span>nodpi</span><a class="accent_color" href="/apk-arm/">apk</a></div>
+</div>
+HTML
+variant_html=$(cat "$variant_fixture")
+[ "$(apkmirror_search "$variant_html" nodpi arm64-v8a APK)" = "/apk-arm64/" ]
+[ "$(apkmirror_search "$variant_html" nodpi arm64-v8a BUNDLE)" = "/bundle-arm64/" ]
+[ "$(apkmirror_search "$variant_html" nodpi armeabi-v7a APK)" = "/apk-arm/" ]
+if apkmirror_search "$variant_html" nodpi x86 APK; then
+  echo "APKMirror returned a variant for an unavailable ABI" >&2
+  exit 1
+fi
+
 make_zip() {
   local dir=$1 name=$2 content=$3
   mkdir -p "$dir"
