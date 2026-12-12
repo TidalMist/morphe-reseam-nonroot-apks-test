@@ -7,9 +7,9 @@ reseam_release_json() {
 
 get_reseam_prebuilts() {
 	local cli_src=$1 cli_ver=$2 bundle_sources_json=$3 patches_ver=$4 configured_index_url="${5-}"
-	local cli_release cli_tag cli_asset cli_dir cli_file meta_dir meta_file
-	local source release tag assets index_asset index_url index_file trust_key
-	local bundle_name bundle_url bundle_file slug changelog marker key
+	local cli_release cli_tag cli_asset cli_url cli_digest cli_dir cli_file meta_dir meta_file
+	local source release tag assets index_asset index_digest index_url index_file trust_key
+	local bundle_name bundle_url bundle_digest bundle_file slug changelog marker key
 	if [ "$OS" != "GNU/Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
 		epr "Reseam requires the Linux x86_64 CLI. Use GitHub Actions on ubuntu-latest for this patcher."
 		return 1
@@ -24,11 +24,13 @@ get_reseam_prebuilts() {
 	fi
 	cli_release=$(reseam_release_json "$cli_src" "$cli_ver") || return 1
 	cli_tag=$(jq -er '.tag_name | strings' <<<"$cli_release") || return 1
-	cli_asset=$(jq -er '[.assets[]? | select(.name == "reseam-linux-x64")] | if length == 1 then .[0].browser_download_url else error("Expected one reseam-linux-x64 asset") end' <<<"$cli_release") || return 1
+	cli_asset=$(jq -ce '[.assets[]? | select(.name == "reseam-linux-x64")] | if length == 1 then .[0] else error("Expected one reseam-linux-x64 asset") end' <<<"$cli_release") || return 1
+	cli_url=$(jq -er '.browser_download_url' <<<"$cli_asset") || return 1
+	cli_digest=$(jq -r '.digest // empty' <<<"$cli_asset")
 	cli_dir="$TEMP_DIR/reseam-cli-${cli_src//\//-}"
 	mkdir -p "$cli_dir" || return 1
 	cli_file="$cli_dir/reseam-${cli_tag#v}-linux-x64"
-	gh_dl "$cli_file" "$cli_asset" >&2 || return 1
+	gh_dl "$cli_file" "$cli_url" "$cli_digest" >&2 || return 1
 	chmod +x "$cli_file" || return 1
 
 	meta_dir="$TEMP_DIR/reseam-bundles"
@@ -48,10 +50,12 @@ get_reseam_prebuilts() {
 			return 1
 		fi
 		index_url=$configured_index_url
+		index_digest=""
 		if [ -z "$index_url" ]; then
-			index_asset=$(jq -er '[.assets[]? | select(.name == "patches.json")] | if length == 1 then .[0].browser_download_url else empty end' <<<"$release") || index_asset=""
+			index_asset=$(jq -ce '[.assets[]? | select(.name == "patches.json")] | if length == 1 then .[0] else empty end' <<<"$release") || index_asset=""
 			if [ -n "$index_asset" ]; then
-				index_url=$index_asset
+				index_url=$(jq -er '.browser_download_url' <<<"$index_asset") || { rm -f "$meta_tmp"; return 1; }
+				index_digest=$(jq -r '.digest // empty' <<<"$index_asset")
 			elif [ "$source" = "Reseam/patches" ]; then
 				index_url="https://api.reseam.app/patches.json"
 			else
@@ -70,11 +74,11 @@ get_reseam_prebuilts() {
 		local source_dir="$meta_dir/$slug/$version_slug"
 		mkdir -p "$source_dir" || { rm -f "$meta_tmp"; return 1; }
 		index_file="$source_dir/patches.json"
-		gh_dl "$index_file" "$index_url" >&2 || { rm -f "$meta_tmp"; return 1; }
+		gh_dl "$index_file" "$index_url" "$index_digest" >&2 || { rm -f "$meta_tmp"; return 1; }
 		if ! trust_key=$(jq -er '.bundle.public_key | strings | select(test("^[[:xdigit:]]{64}$"))' "$index_file"); then
 			wpr "Cached Reseam index failed schema validation; downloading it again: $index_file"
 			rm -f "$index_file"
-			if ! gh_dl "$index_file" "$index_url" >&2 ||
+			if ! gh_dl "$index_file" "$index_url" "$index_digest" >&2 ||
 				! trust_key=$(jq -er '.bundle.public_key | strings | select(test("^[[:xdigit:]]{64}$"))' "$index_file"); then
 				epr "Downloaded Reseam index does not contain a valid bundle public key."
 				rm -f "$index_file" "$meta_tmp"
@@ -88,7 +92,7 @@ get_reseam_prebuilts() {
 				return 1
 			}
 			bundle_file="$source_dir/$bundle_name"
-			if ! gh_dl "$bundle_file" "$bundle_url" >&2; then
+			if ! gh_dl "$bundle_file" "$bundle_url" "$bundle_digest" >&2; then
 				rm -f "$meta_tmp"
 				return 1
 			fi
@@ -98,7 +102,7 @@ get_reseam_prebuilts() {
 				! jq -e '.patches | type == "array"' "$bundle_file.validation.json" >/dev/null 2>&1; then
 				wpr "Cached Reseam bundle failed signature/content validation; downloading it again: $bundle_name"
 				rm -f "$bundle_file" "$bundle_file.validation.json"
-				if ! gh_dl "$bundle_file" "$bundle_url" >&2 ||
+				if ! gh_dl "$bundle_file" "$bundle_url" "$bundle_digest" >&2 ||
 					! "$cli_file" bundle list "$bundle_file" --trust "$trust_key" --json >"$bundle_file.validation.json" 2>/dev/null ||
 					! jq -e '.patches | type == "array"' "$bundle_file.validation.json" >/dev/null 2>&1; then
 					rm -f "$bundle_file" "$bundle_file.validation.json" "$meta_tmp"
@@ -111,7 +115,7 @@ get_reseam_prebuilts() {
 				'.bundles += [{source:$source,tag:$tag,asset:$asset,path:$path,index_file:$index,index_url:$url,trust_key:$trust}]' \
 				"$meta_tmp" >"$meta_tmp.next" || { rm -f "$meta_tmp" "$meta_tmp.next"; return 1; }
 			mv -f "$meta_tmp.next" "$meta_tmp" || { rm -f "$meta_tmp"; return 1; }
-		done < <(jq -r '.[] | [.name,.browser_download_url] | @tsv' <<<"$assets")
+		done < <(jq -r '.[] | [.name,.browser_download_url,(.digest // "")] | @tsv' <<<"$assets")
 		changelog="$meta_dir/changelog.md"
 		marker="Reseam patches: $source@$tag"
 		if ! grep -Fqx "$marker" "$changelog" 2>/dev/null; then
