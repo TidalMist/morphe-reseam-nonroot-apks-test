@@ -403,6 +403,21 @@ _validate_download_file() {
 			if head -c 512 "$file" 2>/dev/null | LC_ALL=C grep -Eiq '^[[:space:]]*<(html|!doctype html)|cloudflare ray id'; then return 1; fi
 			;;
 	esac
+	if [ "$file" = "$expected_path" ] && [ -s "${expected_path}.sha256" ]; then
+		local expected_sha actual_sha
+		expected_sha=$(awk 'NR == 1 {print $1}' "${expected_path}.sha256")
+		actual_sha=$(sha256sum "$file" | awk '{print $1}') || return 1
+		[ "${expected_sha,,}" = "${actual_sha,,}" ] || return 1
+	fi
+}
+
+_write_download_digest() {
+	local file=$1 sidecar="${1}.sha256" temp
+	temp=$(mktemp "${sidecar}.tmp.XXXXXX") || return 1
+	if ! sha256sum "$file" | awk '{print $1}' >"$temp" || ! mv -f "$temp" "$sidecar"; then
+		rm -f "$temp"
+		return 1
+	fi
 }
 
 _req() (
@@ -419,7 +434,10 @@ _req() (
 	mkdir -p "$(dirname "$op")" || return 1
 	exec {lock_fd}>"$op.lock" || return 1
 	flock "$lock_fd" || return 1
-	if _validate_download_file "$op" "$op"; then return 0; fi
+	if _validate_download_file "$op" "$op"; then
+		_write_download_digest "$op" || return 1
+		return 0
+	fi
 	if [ -e "$op" ]; then
 		wpr "Cached file failed validation; removing and downloading again: $op"
 		rm -f "$op"
@@ -439,6 +457,7 @@ _req() (
 			return 1
 		fi
 		mv -f "$dlp" "$op" || { rm -f "$dlp"; return 1; }
+		_write_download_digest "$op" || return 1
 		return 0
 	done
 	return 1
