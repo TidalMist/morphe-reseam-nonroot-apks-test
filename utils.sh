@@ -180,7 +180,8 @@ get_prebuilts() {
 		name=$(jq -er '.name | strings' <<<"$asset") || return 1
 		url=$(jq -er '.browser_download_url // .url | strings' <<<"$asset") || return 1
 		file="${dir}/${name}"
-		if [ ! -s "$file" ]; then
+		if ! _validate_download_file "$file" "$file"; then
+			[ ! -e "$file" ] || wpr "Cached prebuilt failed validation; downloading again: $file"
 			rm -f "$file"
 			gh_dl "$file" "$url" >&2 || return 1
 		fi
@@ -528,6 +529,27 @@ apkmirror_download() {
 	) 9>"$session_dir/apkmirror-download.lock"
 }
 _is_zip_archive() { _validate_download_file "$1" archive.zip; }
+
+_validate_apkm_bundle() {
+	local bundle=$1 listing entry temp_dir apk_count=0
+	_validate_download_file "$bundle" archive.zip || return 1
+	listing=$(unzip -Z1 "$bundle") || return 1
+	grep -Fxq "base.apk" <<<"$listing" || return 1
+	temp_dir=$(mktemp -d "${TEMP_DIR:-/tmp}/validate-apkm.XXXXXX") || return 1
+	if ! unzip -qq "$bundle" '*.apk' -d "$temp_dir"; then
+		rm -rf "$temp_dir"
+		return 1
+	fi
+	while IFS= read -r -d '' entry; do
+		apk_count=$((apk_count + 1))
+		if ! _validate_download_file "$entry" "nested.apk"; then
+			rm -rf "$temp_dir"
+			return 1
+		fi
+	done < <(find "$temp_dir" -type f -name '*.apk' -print0)
+	rm -rf "$temp_dir"
+	[ "$apk_count" -gt 0 ]
+}
 gh_req() { _req "$1" "$2" -H "$GH_HEADER"; }
 gh_dl() {
 	if ! _validate_download_file "$1" "$1"; then
@@ -2375,6 +2397,17 @@ build_rv() {
 	local version_f=${version// /}
 	version_f=${version_f#v}
 	local stock_apk="${TEMP_DIR}/${pkg_name}-${version_f}-${arch_f}.apk"
+	if [ -e "$stock_apk" ] && ! _validate_download_file "$stock_apk" "$stock_apk"; then
+		wpr "Cached stock APK is damaged; removing it: $stock_apk"
+		rm -f "$stock_apk"
+	fi
+	if [ -e "${stock_apk}.apkm" ] && ! _validate_apkm_bundle "${stock_apk}.apkm"; then
+		wpr "Cached stock APKM is damaged; removing it: ${stock_apk}.apkm"
+		rm -f "${stock_apk}.apkm"
+	fi
+	if [ ! -f "$stock_apk" ] && [ -s "${stock_apk}.apkm" ]; then
+		merge_splits "${stock_apk}.apkm" "$stock_apk" || return 1
+	fi
 	if [ ! -f "$stock_apk" ]; then
 		for dl_p in "${DL_SRCS[@]}"; do
 			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
