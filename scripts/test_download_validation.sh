@@ -34,6 +34,16 @@ cp "$WORK/split_config.arm64_v8a.apk" "$WORK/apkm/split_config.arm64_v8a.apk"
 (cd "$WORK/apkm" && zip -q "$WORK/valid.apkm" base.apk split_config.arm64_v8a.apk)
 _validate_apkm_bundle "$WORK/valid.apkm"
 
+# A valid outer APKM ZIP must still be rejected if one embedded APK is damaged.
+mkdir -p "$WORK/bad-apkm"
+cp "$WORK/base.apk" "$WORK/bad-apkm/base.apk"
+printf 'truncated embedded APK' >"$WORK/bad-apkm/split_config.arm64_v8a.apk"
+(cd "$WORK/bad-apkm" && zip -q "$WORK/broken-inner.apkm" base.apk split_config.arm64_v8a.apk)
+if _validate_apkm_bundle "$WORK/broken-inner.apkm"; then
+  echo "APKM with a damaged embedded APK was accepted" >&2
+  exit 1
+fi
+
 printf '{"bundle":{"public_key":"%064d"}}\n' 0 >"$WORK/valid.json"
 _validate_download_file "$WORK/valid.json" "patches.json"
 printf '<html>challenge</html>' >"$WORK/invalid.json"
