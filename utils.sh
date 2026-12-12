@@ -802,10 +802,13 @@ apkmirror_search() {
 	local resp="$1" dpi="$2" arch="$3" apk_bundle="$4"
 	python3 "${CWD}/scripts/apkmirror_variants.py" "$dpi" "$arch" "$apk_bundle" <<<"$resp"
 }
+_apksigner_output_certificate_sha256() {
+	awk '/certificate SHA-256 digest:/ {
+		if (length($NF) == 64 && $NF ~ /^[[:xdigit:]]+$/) value = tolower($NF)
+	} END { if (value != "") print value }' <<<"$1"
+}
 _apksigner_output_has_certificate() {
-	awk '/Signer #[0-9]+ certificate SHA-256 digest:/ {
-		if (length($NF) == 64 && $NF ~ /^[[:xdigit:]]+$/) found = 1
-	} END { exit !found }' <<<"$1"
+	[ -n "$(_apksigner_output_certificate_sha256 "$1")" ]
 }
 
 # Select the correct APKMirror download page for the requested artifact.
@@ -1212,7 +1215,7 @@ check_sig() {
 		epr "APK signature verification failed: $file; apksigner output: $(tr '\n' ' ' <<<"$cert_output" | cut -c1-1200)"
 		return 1
 	}
-	sig=$(awk '/Signer #[0-9]+ certificate SHA-256 digest:/ { value=$NF } END { print value }' <<<"$cert_output")
+	sig=$(_apksigner_output_certificate_sha256 "$cert_output")
 	if [ -z "$sig" ]; then
 		local apk_type apk_entries
 		apk_type=$(file -b "$file" 2>/dev/null || echo unknown)
@@ -1247,8 +1250,7 @@ _check_stock_source_signature() {
 			epr "Stock APKM base.apk signature check failed: $sig_error"
 			return 1
 		fi
-		base_sig=$(java -jar "$APKSIGNER" verify --print-certs "$temp_dir/base.apk" 2>/dev/null |
-			awk '/Signer #[0-9]+ certificate SHA-256 digest:/ { value=$NF } END { print value }')
+		base_sig=$(_apksigner_output_certificate_sha256 "$(java -jar "$APKSIGNER" verify --print-certs "$temp_dir/base.apk" 2>/dev/null)")
 		[ -n "$base_sig" ] || { rm -rf "$temp_dir"; epr "Stock APKM base.apk has no signer certificate."; return 1; }
 		while IFS= read -r -d '' apk; do
 			if ! sig_error=$(check_sig "$apk" "$pkg_name" 2>&1); then
@@ -1256,8 +1258,7 @@ _check_stock_source_signature() {
 				epr "Stock APKM split signature check failed (${apk##*/}): $sig_error"
 				return 1
 			fi
-			current_sig=$(java -jar "$APKSIGNER" verify --print-certs "$apk" 2>/dev/null |
-				awk '/Signer #[0-9]+ certificate SHA-256 digest:/ { value=$NF } END { print value }')
+			current_sig=$(_apksigner_output_certificate_sha256 "$(java -jar "$APKSIGNER" verify --print-certs "$apk" 2>/dev/null)")
 			if [ -z "$current_sig" ] || [ "$current_sig" != "$base_sig" ]; then
 				rm -rf "$temp_dir"
 				epr "Stock APKM split signer differs from base.apk (${apk##*/})."
