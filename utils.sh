@@ -392,7 +392,7 @@ _validate_download_file() {
 		json)
 			jq -e 'type == "object" or type == "array"' "$file" >/dev/null 2>&1 || return 1
 			;;
-		cmpr|aapt2-*|htmlq-*|tq-*|reseam-linux-x64)
+		cmpr|aapt2-*|htmlq-*|tq-*|reseam-*linux-x64)
 			magic=$(head -c 4 "$file" 2>/dev/null | od -An -tx1 | tr -d ' \\n')
 			[ "$magic" = "7f454c46" ] || return 1
 			;;
