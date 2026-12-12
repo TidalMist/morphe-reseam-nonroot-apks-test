@@ -2626,36 +2626,6 @@ description=${4}" >"${6}/module.prop"
 source "${CWD}/lib/patch-format.sh"
 source "${CWD}/lib/reseam.sh"
 source "${CWD}/lib/apk.sh"
- || true)
-					pr "APKMirror source format: APKM split bundle; size=${bundle_size} bytes; APK components=${bundle_parts}"
-					merge_splits "${output}.apkm" "$output" || continue
-					pr "APKMirror APKM bundle merged and validated; output is a merged APK."
-					return 0
-				fi
-				epr "APKMirror split bundle is invalid; trying another available format if present."
-				rm -f "$output" "${output}.apkm" "${output}.sha256"
-			fi
-		done
-		return 1
-	fi
-	# A direct download page is accepted only when it explicitly exposes
-	# the base-APK button; a generic a.btn is not enough to identify an APK.
-	local download_referer candidate_page direct_button
-	direct_button=$(printf '%s' "$resp" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.downloadButton" | grep 'forcebaseapk' | head -1)
-	[ -n "$direct_button" ] || return 1
-	download_referer=$direct_button
-	candidate_page=$(apkmirror_req "$download_referer" -) || return 1
-	url=$(apkmirror_final_download_url "$candidate_page") || return 1
-	apkmirror_download "$url" "$output" "$download_referer" || return 1
-	local verify_output
-	verify_output=$(java -jar "$APKSIGNER" verify --print-certs "$output" 2>&1) || verify_output=""
-	if ! _is_zip_archive "$output" || ! _apksigner_output_has_certificate "$verify_output"; then
-		epr "APKMirror direct download is not a valid signed APK with an extractable certificate."
-		rm -f "$output" "${output}.sha256"
-		return 1
-	fi
-	_write_download_digest "$output"
-}
 get_apkmirror_vers() {
 	local vers apkm_resp
 	apkm_resp=$(apkmirror_req "https://www.apkmirror.com/uploads/?appcategory=${__APKMIRROR_CAT__}" -)
