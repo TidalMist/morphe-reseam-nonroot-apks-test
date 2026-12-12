@@ -989,7 +989,15 @@ _reseam_create_temporary_signing_identity() {
 	RESEAM_SIGNING_CERT="$identity_dir/temporary-ecdsa.x509.der"
 
 	if [ -s "$RESEAM_SIGNING_KEY" ] && [ -s "$RESEAM_SIGNING_CERT" ]; then
-		return 0
+		local cached_key_pub="$identity_dir/cached-key.pub" cached_cert_pub="$identity_dir/cached-cert.pub"
+		if openssl pkey -inform DER -in "$RESEAM_SIGNING_KEY" -pubout -out "$cached_key_pub" >/dev/null 2>&1 &&
+			openssl x509 -inform DER -in "$RESEAM_SIGNING_CERT" -pubkey -noout -out "$cached_cert_pub" >/dev/null 2>&1 &&
+			cmp -s "$cached_key_pub" "$cached_cert_pub"; then
+			rm -f "$cached_key_pub" "$cached_cert_pub"
+			return 0
+		fi
+		wpr "Cached Reseam signing identity is damaged or mismatched; regenerating it."
+		rm -f "$RESEAM_SIGNING_KEY" "$RESEAM_SIGNING_CERT" "$cached_key_pub" "$cached_cert_pub"
 	fi
 	command -v openssl >/dev/null 2>&1 || {
 		epr "OpenSSL is required to create Reseam's temporary ECDSA P-256 signing identity."
