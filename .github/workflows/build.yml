@@ -115,14 +115,6 @@ jobs:
           APKMIRROR_CFB_URL: http://127.0.0.1:8000/html
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
 
-      - name: Upload test APK artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-apks-${{ github.run_id }}
-          path: build/*.apk
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Get output
         id: get_output
         run: |
