@@ -378,11 +378,12 @@ _req() {
 	shift 2
 	local dlp="$op"
 	if [ "$op" != - ]; then
-		if [ -f "$op" ]; then return; fi
+		if [ -s "$op" ]; then return 0; fi
 		dlp="$(dirname "$op")/tmp.$(basename "$op")"
 		if [ -f "$dlp" ]; then
 			while [ -f "$dlp" ]; do sleep 1; done
-			return
+			[ -s "$op" ] && return 0
+			return 1
 		fi
 	fi
 	if ! curl -L -c "$TEMP_DIR/cookie.txt" -b "$TEMP_DIR/cookie.txt" --connect-timeout 10 --retry 1 --fail -s -S "$@" "$ip" -o "$dlp"; then
@@ -506,6 +507,7 @@ apkmirror_download() {
 	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok
 	(
 		flock 9 || exit 1
+		if [ -s "$output" ] && _is_zip_archive "$output"; then exit 0; fi
 		for attempt in 1 2; do
 			cookie_header=""
 			user_agent=""
@@ -541,7 +543,7 @@ _is_zip_archive() {
 }
 gh_req() { _req "$1" "$2" -H "$GH_HEADER"; }
 gh_dl() {
-	if [ ! -f "$1" ]; then
+	if [ ! -s "$1" ]; then
 		pr "Getting '$1' from '$2'"
 		_req "$2" "$1" -H "$GH_HEADER" -H "Accept: application/octet-stream"
 	fi
@@ -703,6 +705,11 @@ apkmirror_search() {
 dl_apkmirror() {
 	local url=$1 version=${2// /-} output=$3 arch=$4 dpi=$5 is_bundle=false
 
+	if [ -s "$output" ] && _is_zip_archive "$output"; then return 0; fi
+	if [ -s "${output}.apkm" ] && _is_zip_archive "${output}.apkm"; then
+		merge_splits "${output}.apkm" "$output"
+		return $?
+	fi
 	rm -f "$output" "${output}.apkm"
 	if [ "$arch" = "arm-v7a" ]; then arch="armeabi-v7a"; fi
 	local resp node app_table apkmname dlurl=""
