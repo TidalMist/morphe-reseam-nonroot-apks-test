@@ -289,6 +289,8 @@ JSON
         config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
         profiles = {name: value for name, value in config.items() if isinstance(value, dict)}
         expected_disabled = {
+            "YouTube-RVX-Anddea",
+            "YouTube-Morphe",
             "MaterialYou-rv",
             "Darker-MaterialYou-rv",
             "Black-rv",
@@ -304,11 +306,11 @@ JSON
         for name, profile in profiles.items():
             if "remove-rv-integrations-checks" in profile:
                 self.assertIsInstance(profile["remove-rv-integrations-checks"], bool, name)
-            if name.endswith("-rvx-anddea"):
+            if profile.get("rv-brand") == "rvx-anddea":
                 self.assertEqual(profile.get("patches-source"), "anddea/revanced-patches")
                 self.assertEqual(profile.get("rv-brand"), "rvx-anddea")
                 self.assertTrue(all(isinstance(arg, str) for arg in profile.get("reseam-args", [])))
-            if name.endswith("-morphe"):
+            if profile.get("rv-brand") == "morphe":
                 self.assertEqual(profile.get("patches-source"), "MorpheApp/morphe-patches")
                 self.assertEqual(profile.get("rv-brand"), "morphe")
 
