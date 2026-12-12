@@ -893,8 +893,10 @@ dl_apkmirror() {
 			pr "APKMirror selected $type variant: $candidate_url"
 			candidate_resp=$(apkmirror_req "$candidate_url" -) || continue
 			if [ "$type" = "APK" ] && apkmirror_apk_download_blocked "$candidate_resp"; then
-				wpr "APKMirror lists this APK but has disabled its direct download; trying BUNDLE instead."
-				continue
+				# The notice is not proof that every APK download route is unavailable.
+				# Still try the variant's downloadButton/a.btn and final download-link
+				# chain; only fall back to BUNDLE after the APK attempt actually fails.
+				wpr "APKMirror reports direct APK download unavailable; trying all supported APK link paths before BUNDLE fallback."
 			fi
 			# Do not confuse the generic page button with the base-APK/APKM choice.
 			download_referer=$(apkmirror_download_button "$candidate_resp" "$type") || continue
