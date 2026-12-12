@@ -868,7 +868,10 @@ dl_apkmirror() {
 		# original split bundle before giving up; the caller still enforces sig.txt.
 		local type candidate_url download_referer candidate_resp candidate_page candidate_download
 		for type in APK BUNDLE; do
-			candidate_url=$(apkmirror_search "$resp" "$dpi" "$arch" "$type") || continue
+			candidate_url=$(apkmirror_search "$resp" "$dpi" "$arch" "$type") || {
+				wpr "APKMirror has no matching $type variant for arch='$arch' dpi='$dpi'; checking next format."
+				continue
+			}
 			pr "APKMirror selected $type variant: $candidate_url"
 			candidate_resp=$(apkmirror_req "$candidate_url" -) || continue
 			# Do not confuse the generic page button with the base-APK/APKM choice.
@@ -878,12 +881,17 @@ dl_apkmirror() {
 			if [ "$type" = "APK" ]; then
 				rm -f "$output" "${output}.apkm"
 				if apkmirror_download "$candidate_download" "$output" "$download_referer" &&
-					_is_zip_archive "$output" &&
-					java -jar "$APKSIGNER" verify --print-certs "$output" >/dev/null 2>&1; then
-					_write_download_digest "$output"
-					return 0
+					_is_zip_archive "$output"; then
+					local verify_output
+					if verify_output=$(java -jar "$APKSIGNER" verify --verbose --print-certs "$output" 2>&1); then
+						_write_download_digest "$output"
+						return 0
+					fi
+					epr "APKMirror APK failed apksigner verification; trying BUNDLE. File: $(file -b "$output" 2>/dev/null || echo unknown); ZIP entries: $(unzip -Z1 "$output" 2>/dev/null | head -5 | tr '\n' ' ')"
+					epr "apksigner: $(tr '\n' ' ' <<<"$verify_output" | cut -c1-700)"
+				else
+					epr "APKMirror standalone download is not a valid ZIP/APK; trying BUNDLE."
 				fi
-				epr "APKMirror standalone APK is not verifiably signed; trying split bundle."
 				rm -f "$output" "${output}.sha256"
 			else
 				rm -f "$output" "${output}.apkm"
