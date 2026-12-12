@@ -607,12 +607,35 @@ _validate_apkm_bundle() {
 }
 gh_req() { _req "$1" "$2" -H "$GH_HEADER"; }
 gh_dl() {
-	if ! _validate_download_file "$1" "$1"; then
-		[ ! -e "$1" ] || wpr "Cached GitHub asset failed validation; downloading again: $1"
-		pr "Getting '$1' from '$2'"
-		rm -f "$1"
+	local file=$1 url=$2 expected_digest=${3-} digest actual attempt
+	if [ -n "$expected_digest" ]; then
+		digest=${expected_digest#sha256:}
+		if [[ ! "$digest" =~ ^[[:xdigit:]]{64}$ ]]; then
+			epr "Invalid GitHub asset SHA-256 digest for '$file'."
+			return 1
+		fi
+		if _validate_download_file "$file" "$file"; then
+			actual=$(sha256sum "$file" | awk '{print $1}')
+			if [ "${actual,,}" = "${digest,,}" ]; then return 0; fi
+			wpr "Cached GitHub asset checksum mismatch; downloading again: $file"
+		fi
+		rm -f "$file"
+		for attempt in 1 2; do
+			pr "Getting '$file' from '$url'"
+			_req "$url" "$file" -H "$GH_HEADER" -H "Accept: application/octet-stream" || return 1
+			actual=$(sha256sum "$file" | awk '{print $1}')
+			if [ "${actual,,}" = "${digest,,}" ]; then return 0; fi
+			epr "Downloaded GitHub asset SHA-256 mismatch: $file"
+			rm -f "$file"
+		done
+		return 1
 	fi
-	_req "$2" "$1" -H "$GH_HEADER" -H "Accept: application/octet-stream"
+	if ! _validate_download_file "$file" "$file"; then
+		[ ! -e "$file" ] || wpr "Cached GitHub asset failed validation; downloading again: $file"
+		pr "Getting '$file' from '$url'"
+		rm -f "$file"
+	fi
+	_req "$url" "$file" -H "$GH_HEADER" -H "Accept: application/octet-stream"
 }
 
 log() { echo -e "$1  " >>"build.md"; }
