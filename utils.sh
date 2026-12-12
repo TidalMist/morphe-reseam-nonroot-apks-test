@@ -850,7 +850,9 @@ dl_apkmirror() {
 	resp=$(apkmirror_req "$url" -) || return 1
 	node=$($HTMLQ "div.table-row.headerFont:nth-last-child(1)" -r "span:nth-child(n+3)" <<<"$resp")
 	if [ "$node" ]; then
-		for type in APK BUNDLE; do
+		# Prefer APKMirror's original split bundle when both formats are available.
+		# Its base.apk and every split can be signature-checked before APKEditor merges them.
+		for type in BUNDLE APK; do
 			if dlurl=$(apkmirror_search "$resp" "$dpi" "$arch" "$type"); then
 				if [ "$type" = "BUNDLE" ]; then
 					is_bundle=true
