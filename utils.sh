@@ -1208,13 +1208,16 @@ check_sig() {
 		epr "APK is not a complete, readable ZIP archive: $file"
 		return 1
 	fi
-	cert_output=$(java -jar "$APKSIGNER" verify --print-certs "$file" 2>&1) || {
-		epr "APK signature verification failed: $file"
+	cert_output=$(java -jar "$APKSIGNER" verify --verbose --print-certs "$file" 2>&1) || {
+		epr "APK signature verification failed: $file; apksigner output: $(tr '\n' ' ' <<<"$cert_output" | cut -c1-1200)"
 		return 1
 	}
 	sig=$(awk '/Signer #[0-9]+ certificate SHA-256 digest:/ { value=$NF } END { print value }' <<<"$cert_output")
 	if [ -z "$sig" ]; then
-		epr "APK has no verifiable signing certificate: $file"
+		local apk_type apk_entries
+		apk_type=$(file -b "$file" 2>/dev/null || echo unknown)
+		apk_entries=$(unzip -Z1 "$file" 2>/dev/null | grep -E '(^META-INF/|APK Sig Block|^AndroidManifest.xml$)' | head -12 | tr '\n' ' ')
+		epr "APK has no extractable signing certificate: $file; file=$apk_type; signature-related entries=$apk_entries; apksigner output: $(tr '\n' ' ' <<<"$cert_output" | cut -c1-1200)"
 		return 1
 	fi
 	if grep -qF "$pkg_name" sig.txt; then
