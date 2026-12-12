@@ -742,11 +742,21 @@ merge_splits() {
 	if ! _validate_download_file "$TEMP_DIR/apkeditor.jar" "$TEMP_DIR/apkeditor.jar"; then
 		rm -f "$TEMP_DIR/apkeditor.jar"
 	fi
-	if [ ! -f "$TEMP_DIR/apkeditor.jar" ]; then
-		local resp dlurl
+	if ! _validate_download_file "$TEMP_DIR/apkeditor.jar" "$TEMP_DIR/apkeditor.jar"; then
+		rm -f "$TEMP_DIR/apkeditor.jar"
+		local resp asset dlurl digest
 		resp=$(gh_req "https://api.github.com/repos/REAndroid/APKEditor/releases/latest" -) || return 1
-		dlurl=$(jq -e -r '.assets[] | select(.name | endswith(".jar")) | .browser_download_url' <<<"$resp") || return 1
-		gh_dl "$TEMP_DIR/apkeditor.jar" "$dlurl" >/dev/null || return 1
+		asset=$(jq -ce '[.assets[]? | select(.name | endswith(".jar"))] | if length == 1 then .[0] else error("Expected one APKEditor JAR asset") end' <<<"$resp") || return 1
+		dlurl=$(jq -er '.browser_download_url' <<<"$asset") || return 1
+		digest=$(jq -r '.digest // empty' <<<"$asset")
+		gh_dl "$TEMP_DIR/apkeditor.jar" "$dlurl" "$digest" >/dev/null || return 1
+	else
+		local resp asset dlurl digest
+		resp=$(gh_req "https://api.github.com/repos/REAndroid/APKEditor/releases/latest" -) || return 1
+		asset=$(jq -ce '[.assets[]? | select(.name | endswith(".jar"))] | if length == 1 then .[0] else error("Expected one APKEditor JAR asset") end' <<<"$resp") || return 1
+		dlurl=$(jq -er '.browser_download_url' <<<"$asset") || return 1
+		digest=$(jq -r '.digest // empty' <<<"$asset")
+		gh_dl "$TEMP_DIR/apkeditor.jar" "$dlurl" "$digest" >/dev/null || return 1
 	fi
 	if ! OP=$(java -jar "$TEMP_DIR/apkeditor.jar" merge -i "$bundle" -o "${output}-unsigned" -clean-meta -f 2>&1); then
 		epr "APKEditor error: $OP"
