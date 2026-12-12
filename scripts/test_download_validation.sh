@@ -11,12 +11,22 @@ mkdir -p "$TEMP_DIR"
 trap 'rm -rf "$WORK"' EXIT
 
 # apksigner must emit a real SHA-256 signer certificate, not merely exit zero.
-valid_apksigner_output='Verifies
+legacy_apksigner_output='Verifies
 Signer #1 certificate SHA-256 digest: 3d7a1223019aa39d9ea0e3436ab7c0896bfb4fb679f4de5fe7c23f326c8f994e'
-if ! _apksigner_output_has_certificate "$valid_apksigner_output"; then
-  echo "Valid apksigner certificate output was not recognized" >&2
+modern_apksigner_output='Verifies
+Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate DN: CN=Android, O=Google Inc.
+Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: 5aad2bee6db95d17e05a08d7d1e64c10a1511879154483916b6ae6c7fd9cb0c6'
+if ! _apksigner_output_has_certificate "$legacy_apksigner_output" ||
+   ! _apksigner_output_has_certificate "$modern_apksigner_output"; then
+  echo "Legacy or modern apksigner certificate output was not recognized" >&2
   exit 1
 fi
+[ "$(_apksigner_output_certificate_sha256 "$legacy_apksigner_output")" = "3d7a1223019aa39d9ea0e3436ab7c0896bfb4fb679f4de5fe7c23f326c8f994e" ] || {
+  echo "Legacy apksigner certificate digest was parsed incorrectly" >&2; exit 1;
+}
+[ "$(_apksigner_output_certificate_sha256 "$modern_apksigner_output")" = "5aad2bee6db95d17e05a08d7d1e64c10a1511879154483916b6ae6c7fd9cb0c6" ] || {
+  echo "Modern apksigner certificate digest was parsed incorrectly" >&2; exit 1;
+}
 if _apksigner_output_has_certificate 'Verifies'; then
   echo "apksigner output without a certificate was accepted" >&2
   exit 1
