@@ -800,7 +800,7 @@ merge_splits() {
 # -------------------- apkmirror --------------------
 apkmirror_search() {
 	local resp="$1" dpi="$2" arch="$3" apk_bundle="$4"
-	python3 "\${CWD}/scripts/apkmirror_variants.py" "$dpi" "$arch" "$apk_bundle" <<<"$resp"
+	python3 "${CWD}/scripts/apkmirror_variants.py" "$dpi" "$arch" "$apk_bundle" <<<"$resp"
 }
 # Select the correct APKMirror download page for the requested artifact.
 # APK uses forcebaseapk; APKM uses the normal split-bundle button.
