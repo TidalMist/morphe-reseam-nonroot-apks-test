@@ -1046,6 +1046,7 @@ _reseam_create_temporary_signing_identity() {
 	if [ -s "$RESEAM_SIGNING_KEY" ] && [ -s "$RESEAM_SIGNING_CERT" ]; then
 		local cached_key_pub="$identity_dir/cached-key.pub" cached_cert_pub="$identity_dir/cached-cert.pub"
 		if openssl pkey -inform DER -in "$RESEAM_SIGNING_KEY" -pubout -out "$cached_key_pub" >/dev/null 2>&1 &&
+			openssl x509 -inform DER -in "$RESEAM_SIGNING_CERT" -checkend 3600 -noout >/dev/null 2>&1 &&
 			openssl x509 -inform DER -in "$RESEAM_SIGNING_CERT" -pubkey -noout -out "$cached_cert_pub" >/dev/null 2>&1 &&
 			cmp -s "$cached_key_pub" "$cached_cert_pub"; then
 			rm -f "$cached_key_pub" "$cached_cert_pub"
