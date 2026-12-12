@@ -1168,24 +1168,37 @@ check_sig() {
 }
 
 _check_stock_source_signature() {
-	local stock_apk=$1 pkg_name=$2 temp_dir apk base_sig current_sig
+	local stock_apk=$1 pkg_name=$2 temp_dir apk base_sig current_sig sig_error
 	if [ -s "${stock_apk}.apkm" ]; then
-		_validate_apkm_bundle "${stock_apk}.apkm" || return 1
+		_validate_apkm_bundle "${stock_apk}.apkm" || {
+			epr "Downloaded APKM bundle is structurally invalid: ${stock_apk}.apkm"
+			return 1
+		}
 		temp_dir=$(mktemp -d "${TEMP_DIR}/stock-signature.XXXXXX") || return 1
 		if ! unzip -qq "${stock_apk}.apkm" '*.apk' -d "$temp_dir" || [ ! -s "$temp_dir/base.apk" ]; then
 			rm -rf "$temp_dir"
+			epr "Could not extract base.apk from stock APKM bundle."
 			return 1
 		fi
-		check_sig "$temp_dir/base.apk" "$pkg_name" >/dev/null 2>&1 || { rm -rf "$temp_dir"; return 1; }
+		if ! sig_error=$(check_sig "$temp_dir/base.apk" "$pkg_name" 2>&1); then
+			rm -rf "$temp_dir"
+			epr "Stock APKM base.apk signature check failed: $sig_error"
+			return 1
+		fi
 		base_sig=$(java -jar "$APKSIGNER" verify --print-certs "$temp_dir/base.apk" 2>/dev/null |
 			awk '/Signer #[0-9]+ certificate SHA-256 digest:/ { value=$NF } END { print value }')
-		[ -n "$base_sig" ] || { rm -rf "$temp_dir"; return 1; }
+		[ -n "$base_sig" ] || { rm -rf "$temp_dir"; epr "Stock APKM base.apk has no signer certificate."; return 1; }
 		while IFS= read -r -d '' apk; do
-			check_sig "$apk" "$pkg_name" >/dev/null 2>&1 || { rm -rf "$temp_dir"; return 1; }
+			if ! sig_error=$(check_sig "$apk" "$pkg_name" 2>&1); then
+				rm -rf "$temp_dir"
+				epr "Stock APKM split signature check failed (${apk##*/}): $sig_error"
+				return 1
+			fi
 			current_sig=$(java -jar "$APKSIGNER" verify --print-certs "$apk" 2>/dev/null |
 				awk '/Signer #[0-9]+ certificate SHA-256 digest:/ { value=$NF } END { print value }')
 			if [ -z "$current_sig" ] || [ "$current_sig" != "$base_sig" ]; then
 				rm -rf "$temp_dir"
+				epr "Stock APKM split signer differs from base.apk (${apk##*/})."
 				return 1
 			fi
 		done < <(find "$temp_dir" -type f -name '*.apk' -print0)
@@ -1193,11 +1206,11 @@ _check_stock_source_signature() {
 		_write_download_digest "${stock_apk}.apkm" || return 1
 		return 0
 	fi
-	if check_sig "$stock_apk" "$pkg_name" >/dev/null 2>&1; then
-		_write_download_digest "$stock_apk"
-	else
+	if ! sig_error=$(check_sig "$stock_apk" "$pkg_name" 2>&1); then
+		epr "Stock APK signature check failed: $sig_error"
 		return 1
 	fi
+	_write_download_digest "$stock_apk"
 }
 
 build_reseam() {
