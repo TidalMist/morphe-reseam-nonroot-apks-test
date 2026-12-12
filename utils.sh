@@ -397,7 +397,7 @@ _validate_download_file() {
 			jq -e 'type == "object" or type == "array"' "$file" >/dev/null 2>&1 || return 1
 			;;
 		cmpr|aapt2-*|htmlq-*|tq-*|reseam-*linux-x64)
-			magic=$(head -c 4 "$file" 2>/dev/null | od -An -tx1 | tr -d ' \\n')
+			magic=$(head -c 4 "$file" 2>/dev/null | od -An -tx1 | tr -d ' \n')
 			[ "$magic" = "7f454c46" ] || return 1
 			;;
 		*)
@@ -840,16 +840,17 @@ apkmirror_download_button() {
 	while IFS= read -r href; do
 		[ -n "$href" ] || continue
 		case "$artifact_type:$href" in
-			APK:*forcebaseapk*) printf '%s\\n' "$href"; return 0 ;;
-			BUNDLE:*) [[ "$href" == *forcebaseapk* ]] || { printf '%s\\n' "$href"; return 0; } ;;
-			DIRECT:*) printf '%s\\n' "$href"; return 0 ;;
+			APK:*forcebaseapk*) printf '%s\n' "$href"; return 0 ;;
+			BUNDLE:*) [[ "$href" == *forcebaseapk* ]] || { printf '%s\n' "$href"; return 0; } ;;
+			DIRECT:*) printf '%s\n' "$href"; return 0 ;;
 		esac
 	done < <(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.downloadButton")
 	# Older APKMirror pages may not expose the newer downloadButton class.
 	if [ "$artifact_type" = "DIRECT" ]; then
 		href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1)
 		[ -n "$href" ] || return 1
-		printf '%s\\n' "$href"
+		printf '%s\n' "$href"
+		return 0
 	fi
 	return 1
 }
@@ -858,10 +859,10 @@ apkmirror_final_download_url() {
 	local page_html=$1 href
 	href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a#download-link" | head -1)
 	if [ -z "$href" ]; then
-		href=$(grep -oP 'id="download-link"[^>]*href="\\K[^"]+' <<<"$page_html" | head -1)
+		href=$(grep -oP 'id="download-link"[^>]*href="\K[^"]+' <<<"$page_html" | head -1)
 	fi
 	[ -n "$href" ] || return 1
-	printf '%s\\n' "${href//&amp;/&}"
+	printf '%s\n' "${href//&amp;/&}"
 }
 
 dl_apkmirror() {
