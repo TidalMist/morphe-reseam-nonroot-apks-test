@@ -1103,6 +1103,26 @@ check_sig() {
 	fi
 }
 
+_check_stock_source_signature() {
+	local stock_apk=$1 pkg_name=$2 temp_dir sig
+	if [ -s "${stock_apk}.apkm" ]; then
+		_validate_apkm_bundle "${stock_apk}.apkm" || return 1
+		temp_dir=$(mktemp -d "${TEMP_DIR}/stock-signature.XXXXXX") || return 1
+		if ! unzip -j -qq "${stock_apk}.apkm" base.apk -d "$temp_dir" >/dev/null 2>&1 ||
+			[ ! -s "$temp_dir/base.apk" ]; then
+			rm -rf "$temp_dir"
+			return 1
+		fi
+		sig=$(check_sig "$temp_dir/base.apk" "$pkg_name" 2>&1) || {
+			rm -rf "$temp_dir"
+			return 1
+		}
+		rm -rf "$temp_dir"
+		return 0
+	fi
+	check_sig "$stock_apk" "$pkg_name" >/dev/null 2>&1
+}
+
 build_reseam() {
 	eval "declare -A args=${1#*=}"
 	local version="" pkg_name=""
@@ -1192,6 +1212,12 @@ build_reseam() {
 	if [ ! -f "$stock_apk" ] && [ -s "${stock_apk}.apkm" ]; then
 		merge_splits "${stock_apk}.apkm" "$stock_apk" || return 1
 	fi
+	if [ -f "$stock_apk" ] || [ -f "${stock_apk}.apkm" ]; then
+		if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+			wpr "Cached stock package failed signature validation; downloading it again: $stock_apk"
+			rm -f "$stock_apk" "${stock_apk}.apkm"
+		fi
+	fi
 	if [ ! -f "$stock_apk" ]; then
 		for dl_p in "${DL_SRCS[@]}"; do
 			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
@@ -1204,6 +1230,11 @@ build_reseam() {
 			fi
 			if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver"; then
 				epr "ERROR: Could not download '${table}' from '${dl_p}' with version '${version}', arch '${arch}', dpi '${args[dpi]}'"
+				continue
+			fi
+			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+				epr "Downloaded stock package failed signature validation from '${dl_p}'; trying the next source."
+				rm -f "$stock_apk" "${stock_apk}.apkm"
 				continue
 			fi
 			break
@@ -1360,6 +1391,12 @@ build_rv() {
 	if [ ! -f "$stock_apk" ] && [ -s "${stock_apk}.apkm" ]; then
 		merge_splits "${stock_apk}.apkm" "$stock_apk" || return 1
 	fi
+	if [ -f "$stock_apk" ] || [ -f "${stock_apk}.apkm" ]; then
+		if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+			wpr "Cached stock package failed signature validation; downloading it again: $stock_apk"
+			rm -f "$stock_apk" "${stock_apk}.apkm"
+		fi
+	fi
 	if [ ! -f "$stock_apk" ]; then
 		for dl_p in "${DL_SRCS[@]}"; do
 			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
@@ -1372,6 +1409,11 @@ build_rv() {
 			fi
 			if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver"; then
 				epr "ERROR: Could not download '${table}' from '${dl_p}' with version '${version}', arch '${arch}', dpi '${args[dpi]}'"
+				continue
+			fi
+			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+				epr "Downloaded stock package failed signature validation from '${dl_p}'; trying the next source."
+				rm -f "$stock_apk" "${stock_apk}.apkm"
 				continue
 			fi
 			break
@@ -2327,6 +2369,12 @@ build_reseam() {
 	if [ ! -f "$stock_apk" ] && [ -s "${stock_apk}.apkm" ]; then
 		merge_splits "${stock_apk}.apkm" "$stock_apk" || return 1
 	fi
+	if [ -f "$stock_apk" ] || [ -f "${stock_apk}.apkm" ]; then
+		if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+			wpr "Cached stock package failed signature validation; downloading it again: $stock_apk"
+			rm -f "$stock_apk" "${stock_apk}.apkm"
+		fi
+	fi
 	if [ ! -f "$stock_apk" ]; then
 		for dl_p in "${DL_SRCS[@]}"; do
 			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
@@ -2339,6 +2387,11 @@ build_reseam() {
 			fi
 			if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver"; then
 				epr "ERROR: Could not download '${table}' from '${dl_p}' with version '${version}', arch '${arch}', dpi '${args[dpi]}'"
+				continue
+			fi
+			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+				epr "Downloaded stock package failed signature validation from '${dl_p}'; trying the next source."
+				rm -f "$stock_apk" "${stock_apk}.apkm"
 				continue
 			fi
 			break
@@ -2495,6 +2548,12 @@ build_rv() {
 	if [ ! -f "$stock_apk" ] && [ -s "${stock_apk}.apkm" ]; then
 		merge_splits "${stock_apk}.apkm" "$stock_apk" || return 1
 	fi
+	if [ -f "$stock_apk" ] || [ -f "${stock_apk}.apkm" ]; then
+		if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+			wpr "Cached stock package failed signature validation; downloading it again: $stock_apk"
+			rm -f "$stock_apk" "${stock_apk}.apkm"
+		fi
+	fi
 	if [ ! -f "$stock_apk" ]; then
 		for dl_p in "${DL_SRCS[@]}"; do
 			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
@@ -2507,6 +2566,11 @@ build_rv() {
 			fi
 			if ! dl_"${dl_p}" "${args[${dl_p}_dlurl]}" "$version" "$stock_apk" "$arch" "${args[dpi]}" "$get_latest_ver"; then
 				epr "ERROR: Could not download '${table}' from '${dl_p}' with version '${version}', arch '${arch}', dpi '${args[dpi]}'"
+				continue
+			fi
+			if ! _check_stock_source_signature "$stock_apk" "$pkg_name"; then
+				epr "Downloaded stock package failed signature validation from '${dl_p}'; trying the next source."
+				rm -f "$stock_apk" "${stock_apk}.apkm"
 				continue
 			fi
 			break
