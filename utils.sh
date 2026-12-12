@@ -841,15 +841,15 @@ apkmirror_download_button() {
 		[ -n "$href" ] || continue
 		case "$artifact_type:$href" in
 			APK:*forcebaseapk*) printf '%s\\n' "$href"; return 0 ;;
-			BUNDLE:*!* ) ;;
 			BUNDLE:*) [[ "$href" == *forcebaseapk* ]] || { printf '%s\\n' "$href"; return 0; } ;;
 			DIRECT:*) printf '%s\\n' "$href"; return 0 ;;
 		esac
 	done < <(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.downloadButton")
 	# Older APKMirror pages may not expose the newer downloadButton class.
 	if [ "$artifact_type" = "DIRECT" ]; then
-		printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1
-		return ${PIPESTATUS[0]}
+		href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1)
+		[ -n "$href" ] || return 1
+		printf '%s\\n' "$href"
 	fi
 	return 1
 }
@@ -883,7 +883,7 @@ dl_apkmirror() {
 	if [ "$node" ]; then
 		# Prefer a standalone APK. If it is not a verifiable signed APK, try the
 		# original split bundle before giving up; the caller still enforces sig.txt.
-		local type candidate_url download_referer candidate_resp candidate_download
+		local type candidate_url download_referer candidate_resp candidate_page candidate_download
 		for type in APK BUNDLE; do
 			candidate_url=$(apkmirror_search "$resp" "$dpi" "$arch" "$type") || continue
 			candidate_resp=$(apkmirror_req "$candidate_url" -) || continue
