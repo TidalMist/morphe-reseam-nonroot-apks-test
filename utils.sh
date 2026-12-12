@@ -845,7 +845,13 @@ apkmirror_search() {
 
 	href=$(printf '%s\n' "$filtered_rows" | grep -oP 'accent_color[^>]*href="\K[^"]+' | head -1)
 	[ -n "$href" ] || return 1
-	printf '%s\n' "${href//&amp;/&}"
+	href="${href//&amp;/&}"
+	case "$href" in
+		https://*|http://*) ;;
+		/*) href="https://www.apkmirror.com$href" ;;
+		*) return 1 ;;
+	esac
+	printf '%s\n' "$href"
 	return 0
 }
 # Select the correct APKMirror download page for the requested artifact.
