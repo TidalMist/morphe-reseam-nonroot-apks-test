@@ -94,14 +94,16 @@ def download_file(url: str, referer: str, output: Path) -> None:
         failure = download.failure()
         if failure:
             raise RuntimeError(f"Browser download failed: {failure}")
+        suggested_filename = download.suggested_filename
         output.parent.mkdir(parents=True, exist_ok=True)
         download.save_as(str(partial))
         if not partial.is_file() or partial.stat().st_size == 0:
             raise RuntimeError("CloakBrowser produced an empty download.")
+        size = partial.stat().st_size
         partial.replace(output)
         print(
-            f"CloakBrowser downloaded {output.stat().st_size} bytes "
-            f"({download.suggested_filename()})."
+            f"CloakBrowser downloaded {size} bytes "
+            f"({suggested_filename})."
         )
     except Exception:
         partial.unlink(missing_ok=True)
