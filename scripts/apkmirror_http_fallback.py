@@ -31,6 +31,11 @@ BLOCK_MARKERS = (
 )
 
 
+def log(message: str) -> None:
+    """Write diagnostics to stderr; stdout is reserved for resolved CDN URLs."""
+    print(message, file=sys.stderr, flush=True)
+
+
 def translate_url(url: str) -> str:
     parts = urlsplit(url)
     host = parts.hostname or ""
@@ -97,7 +102,7 @@ def fetch_with_curl_cffi(url: str):
             session = curl_requests.Session(impersonate=fingerprint)
             response = session.get(url, headers={"User-Agent": USER_AGENT}, timeout=90)
             if response.status_code == 200 and is_usable_html(response.text):
-                print(f"APKMirror HTTP fallback: curl_cffi ({fingerprint})", flush=True)
+                log(f"APKMirror HTTP fallback: curl_cffi ({fingerprint})")
                 return response.text, session.cookies, USER_AGENT
             last_error = RuntimeError(f"HTTP {response.status_code} or challenge page")
         except Exception as error:  # transport/fingerprint failures are fallback conditions
@@ -118,7 +123,7 @@ def fetch_with_cloudscraper(url: str):
     response = session.get(url, timeout=90)
     if response.status_code != 200 or not is_usable_html(response.text):
         raise RuntimeError(f"cloudscraper returned HTTP {response.status_code} or a challenge page")
-    print("APKMirror HTTP fallback: cloudscraper", flush=True)
+    log("APKMirror HTTP fallback: cloudscraper")
     return response.text, session.cookies, session.headers.get("User-Agent", USER_AGENT)
 
 
@@ -134,7 +139,7 @@ def fetch_with_translate(url: str) -> str:
                 )
             source = rewrite_translated_links(source)
             if is_usable_html(source):
-                print("APKMirror HTTP fallback: Google Translate relay", flush=True)
+                log("APKMirror HTTP fallback: Google Translate relay")
                 return source
             last_error = RuntimeError("Translate relay returned an empty, blocked, or non-APKMirror page")
         except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
