@@ -444,7 +444,14 @@ JSON
             gh_dl() {{
                 case "$2" in
                     *cli-*)
-                        printf '%s\\n' '#!/usr/bin/env bash' 'if [[ "$1" == bundle && "$2" == list ]]; then echo "{\"patches\":[]}"; else exit 2; fi' > "$1"
+                        cat > "$1" <<'CLI'
+#!/usr/bin/env bash
+if [[ "$1" == bundle && "$2" == list ]]; then
+  printf '%s\\n' '{{"patches":[]}}'
+else
+  exit 2
+fi
+CLI
                         chmod +x "$1";;
                     *bundle*) cp "{bundle}" "$1";;
                     *index*) printf '%s\\n' '{{"bundle":{{"public_key":"{public_key}"}},"releases":[{{"version":"5.0.0-dev.2","patches":[]}}]}}' > "$1";;
