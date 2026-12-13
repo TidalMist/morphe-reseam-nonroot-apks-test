@@ -43,6 +43,8 @@ jobs:
   run:
     permissions: write-all
     runs-on: ubuntu-latest
+    env:
+      CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
     steps:
       - uses: actions/setup-java@v6
         with:
@@ -67,11 +69,11 @@ jobs:
             build-downloads-v4-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install current CloakBrowser (license key)
-        if: ${{ secrets.CLOAKBROWSER_LICENSE_KEY != '' }}
+        if: ${{ env.CLOAKBROWSER_LICENSE_KEY != '' }}
         run: python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.8.0
 
       - name: Install legacy keyless CloakBrowser
-        if: ${{ secrets.CLOAKBROWSER_LICENSE_KEY == '' }}
+        if: ${{ env.CLOAKBROWSER_LICENSE_KEY == '' }}
         run: |
           echo "::warning::CLOAKBROWSER_LICENSE_KEY is not configured; using the last keyless CloakBrowser 0.6.5 (Chromium 146, legacy and potentially less effective)."
           python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5
