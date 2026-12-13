@@ -55,18 +55,16 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      # TEMPORARILY DISABLED: force fresh downloads for APKMirror verification.
-      # Restore this cache step after the uncached build has been checked.
       - name: Restore build downloads cache
-        if: ${{ false }}
         uses: actions/cache@v6
         with:
           path: |
             temp
             module/bin
-          key: build-downloads-v3-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          # v4 intentionally starts with an empty cache after APKMirror verification.
+          key: build-downloads-v4-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
           restore-keys: |
-            build-downloads-v3-${{ runner.os }}-${{ runner.arch }}-
+            build-downloads-v4-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Playwright Chromium fallback
         run: |
