@@ -60,7 +60,7 @@ class APKMirrorTranslateRelayTests(unittest.TestCase):
 
     def test_normal_apkmirror_html_is_accepted(self) -> None:
         self.assertTrue(
-            is_usable_html("<html><title>APKMirror</title><body>Download APK for Android</body></html>")
+            is_usable_html("<html><title>APKMirror application download page</title><body>Download APK for Android. This is a sufficiently complete normal page.</body></html>")
         )
 
 
