@@ -480,6 +480,10 @@ _apkmirror_is_challenge_html() {
 	LC_ALL=C grep -Eiq 'attention required|cf-chl-|cf-turnstile|checking if the site connection is secure|checking your browser|just a moment\.\.\.|enable javascript and cookies to continue|/cdn-cgi/challenge-platform/|you are unable to access|sorry, you have been blocked|website owner to let them know' <<<"$1"
 }
 
+_apkmirror_is_hard_block_html() {
+	LC_ALL=C grep -Eiq 'you are unable to access|sorry, you have been blocked|website owner to let them know' <<<"$1"
+}
+
 _apkmirror_flaresolverr_get() {
 	local url=$1 endpoint response status html cookies user_agent attempt
 	endpoint=${APKMIRROR_FLARESOLVERR_URL:-http://127.0.0.1:8191/v1}
@@ -493,6 +497,7 @@ _apkmirror_flaresolverr_get() {
 			--data "$(jq -nc --arg url "$url" '{cmd:"request.get",url:$url,maxTimeout:60000}')" 2>/dev/null) || response=""
 		status=$(jq -r '.status // empty' <<<"$response" 2>/dev/null)
 		html=$(jq -r '.solution.response // empty' <<<"$response" 2>/dev/null)
+		APKMIRROR_LAST_RESPONSE=$html
 		if [ "$status" = "ok" ] && [ -n "$html" ] && ! _apkmirror_is_challenge_html "$html"; then
 			local session_dir=${TEMP_DIR:-/tmp}
 			mkdir -p "$session_dir"
@@ -535,6 +540,7 @@ _apkmirror_cloudflarebypass_get() {
 		wpr "CloudflareBypassForScraping returned an empty response for: $url"
 		return 1
 	}
+	APKMIRROR_LAST_RESPONSE=$html
 	if _apkmirror_is_challenge_html "$html"; then
 		wpr "CloudflareBypassForScraping returned a Cloudflare challenge page for: $url"
 		return 1
@@ -552,6 +558,7 @@ _apkmirror_cloudflarebypass_get() {
 apkmirror_req() {
 	local url=$1 output=$2 response tmp cookie_header="" user_agent=""
 	local session_dir=${TEMP_DIR:-/tmp}
+	APKMIRROR_LAST_RESPONSE=""
 	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
 	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
 	if [ -n "$cookie_header" ]; then
@@ -576,6 +583,10 @@ apkmirror_req() {
 			if _apkmirror_cloudflarebypass_get "$url"; then
 				response=$APKMIRROR_RESPONSE
 			else
+				if _apkmirror_is_hard_block_html "$APKMIRROR_LAST_RESPONSE"; then
+					wpr "APKMirror explicitly blocked this runner; skipping the browser retry and moving to the next source."
+					return 1
+				fi
 				local browser_html
 				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
 				if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
