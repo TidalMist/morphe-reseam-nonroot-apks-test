@@ -420,6 +420,47 @@ JSON
         )
         self.assertNotEqual(result.returncode, 0)
 
+    def test_reseam_latest_cli_is_matched_to_bundle_engine(self) -> None:
+        bundle = self.root / "engine-matched.reseam"
+        with zipfile.ZipFile(bundle, "w") as archive:
+            archive.writestr(
+                "manifest.toml",
+                'version = "5.0.0-dev.2"\\nengine = "1.4.1"\\n',
+            )
+        public_key = "a" * 64
+        result = self._bash(
+            f"""OS=GNU/Linux
+            gh_req() {{
+                case "$1" in
+                    */Reseam/reseam/releases/latest)
+                        echo '{{"tag_name":"v1.5.0","assets":[{{"name":"reseam-linux-x64","browser_download_url":"https://download/cli-latest"}}]}}';;
+                    */Reseam/reseam/releases/tags/1.4.1)
+                        echo '{{"tag_name":"v1.4.1","assets":[{{"name":"reseam-linux-x64","browser_download_url":"https://download/cli-engine"}}]}}';;
+                    */anddea/revanced-patches/releases/latest)
+                        echo '{{"tag_name":"v5.0.0-dev.2","assets":[{{"name":"rvx-patches.reseam","browser_download_url":"https://download/bundle"}},{{"name":"patches.json","browser_download_url":"https://download/index"}}]}}';;
+                    *) return 1;;
+                esac
+            }}
+            gh_dl() {{
+                case "$2" in
+                    *cli-*)
+                        printf '%s\\n' '#!/usr/bin/env bash' 'if [[ "$1" == bundle && "$2" == list ]]; then echo "{\"patches\":[]}"; else exit 2; fi' > "$1"
+                        chmod +x "$1";;
+                    *bundle*) cp "{bundle}" "$1";;
+                    *index*) printf '%s\\n' '{{"bundle":{{"public_key":"{public_key}"}},"releases":[{{"version":"5.0.0-dev.2","patches":[]}}]}}' > "$1";;
+                    *) return 1;;
+                esac
+            }}
+            result=$(get_reseam_prebuilts "Reseam/reseam" latest '["anddea/revanced-patches"]' latest "")
+            read -r cli_file cli_tag metadata_file <<< "$result"
+            [[ "$cli_tag" == v1.4.1 ]]
+            [[ "$cli_file" == *reseam-1.4.1-linux-x64 ]]
+            [[ -s "$metadata_file" ]]
+            """
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Selected Reseam CLI v1.4.1 to match bundle engine 1.4.1", result.stderr)
+
     def test_multiple_bundle_catalog_is_combined_and_deduplicated(self) -> None:
         cli = self.root / "fake-reseam"
         cli.write_text(
