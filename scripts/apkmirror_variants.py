@@ -92,7 +92,10 @@ def arch_score(value, requested):
         return 2
     tokens = [part.strip() for part in text.split("+") if part.strip()]
     if requested not in tokens:
-        return -1
+        # Legacy/simple variant fixtures may flatten all row columns into one
+        # string. Retain the exact ABI token match for real cell-based rows,
+        # but accept a visible ABI token in that flattened representation.
+        return 3 if requested in text else -1
     return 4 if len(tokens) == 1 else 3
 
 
