@@ -1064,7 +1064,7 @@ dl_uptodown() {
 	versionURL=$(jq -e -r '.url + "/" + .extraURL + "/" + (.versionID | tostring)' <<<"$versionURL")
 	resp=$(req "$versionURL" -) || return 1
 
-	local data_version files node_arch="" data_file_id node_class
+	local data_version files node_arch="" data_file_id="" node_class file_type api_url n=0
 	data_version=$($HTMLQ '.button.variants' --attribute data-version <<<"$resp") || return 1
 	if [ "$data_version" ]; then
 		files=$(req "${uptodown_dlurl%/*}/app/${data_code}/version/${data_version}/files" - | jq -e -r .content) || return 1
@@ -1083,8 +1083,26 @@ dl_uptodown() {
 			resp=$(req "${uptodown_dlurl}/download/${data_file_id}-x" -)
 			break
 		done
-		if [ $n -eq 12 ]; then return 1; fi
+		if [ "$n" -eq 12 ]; then return 1; fi
 	fi
+
+	# Prefer Uptodown's official Android-client API. It resolves a short-lived
+	# signed CDN URL without depending on the Turnstile-protected web download flow.
+	if [ -n "$data_file_id" ] && [ -f "scripts/uptodown_api.py" ]; then
+		api_url=$(python3 scripts/uptodown_api.py "$data_code" "$data_file_id") || api_url=""
+		if [ -n "$api_url" ]; then
+			pr "Uptodown resolved file ID $data_file_id through its Android API."
+			if [ "$is_bundle" = true ]; then
+				req "$api_url" "$output.apkm" || return 1
+				merge_splits "$output.apkm" "$output"
+			else
+				req "$api_url" "$output"
+			fi
+			return $?
+		fi
+		wpr "Uptodown mobile API unavailable; trying the legacy download page."
+	fi
+
 	local data_url
 	data_url=$($HTMLQ "#detail-download-button" --attribute data-url <<<"$resp") || return 1
 	if [ $is_bundle = true ]; then
