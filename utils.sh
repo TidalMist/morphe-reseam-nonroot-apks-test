@@ -595,7 +595,7 @@ apkmirror_req() {
 			return 1
 		fi
 		if [ "$output" = "-" ]; then printf "%s\n" "$response"; return 0; fi
-		tmp="$(dirname "$output")/tmp.$(basename "$output").$"
+		tmp=$(mktemp "$(dirname "$output")/tmp.$(basename "$output").XXXXXX") || return 1
 		printf "%s" "$response" > "$tmp" && mv -f "$tmp" "$output"
 		return $?
 	fi
