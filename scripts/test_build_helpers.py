@@ -425,7 +425,7 @@ JSON
         with zipfile.ZipFile(bundle, "w") as archive:
             archive.writestr(
                 "manifest.toml",
-                'version = "5.0.0-dev.2"\\nengine = "1.4.1"\\n',
+                'version = "5.0.0-dev.2"\nengine = "1.4.1"\n',
             )
         public_key = "a" * 64
         result = self._bash(
