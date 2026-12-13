@@ -498,7 +498,8 @@ _apkmirror_flaresolverr_get() {
 		status=$(jq -r '.status // empty' <<<"$response" 2>/dev/null)
 		html=$(jq -r '.solution.response // empty' <<<"$response" 2>/dev/null)
 		APKMIRROR_LAST_RESPONSE=$html
-		if [ "$status" = "ok" ] && [ -n "$html" ] && ! _apkmirror_is_challenge_html "$html"; then
+		_apkmirror_is_hard_block_html "$html" && APKMIRROR_HARD_BLOCK=1
+		if [ "$status" = "ok" && [ -n "$html" ] && ! _apkmirror_is_challenge_html "$html"; then
 			local session_dir=${TEMP_DIR:-/tmp}
 			mkdir -p "$session_dir"
 			jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response" > "$session_dir/apkmirror-cookies.txt"
@@ -541,6 +542,7 @@ _apkmirror_cloudflarebypass_get() {
 		return 1
 	}
 	APKMIRROR_LAST_RESPONSE=$html
+	_apkmirror_is_hard_block_html "$html" && APKMIRROR_HARD_BLOCK=1
 	if _apkmirror_is_challenge_html "$html"; then
 		wpr "CloudflareBypassForScraping returned a Cloudflare challenge page for: $url"
 		return 1
@@ -559,6 +561,7 @@ apkmirror_req() {
 	local url=$1 output=$2 response tmp cookie_header="" user_agent=""
 	local session_dir=${TEMP_DIR:-/tmp}
 	APKMIRROR_LAST_RESPONSE=""
+	APKMIRROR_HARD_BLOCK=0
 	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
 	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
 	if [ -n "$cookie_header" ]; then
@@ -571,6 +574,8 @@ apkmirror_req() {
 		response=$(req "$url" - 2>/dev/null) || response=""
 	fi
 	if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then
+		APKMIRROR_LAST_RESPONSE=$response
+		_apkmirror_is_hard_block_html "$response" && APKMIRROR_HARD_BLOCK=1
 		wpr "Direct APKMirror request returned a Cloudflare challenge page: $url"
 		response=""
 	fi
@@ -583,7 +588,7 @@ apkmirror_req() {
 			if _apkmirror_cloudflarebypass_get "$url"; then
 				response=$APKMIRROR_RESPONSE
 			else
-				if _apkmirror_is_hard_block_html "$APKMIRROR_LAST_RESPONSE"; then
+				if [ "$APKMIRROR_HARD_BLOCK" = 1 ] || _apkmirror_is_hard_block_html "$APKMIRROR_LAST_RESPONSE"; then
 					wpr "APKMirror explicitly blocked this runner; skipping the browser retry and moving to the next source."
 					return 1
 				fi
