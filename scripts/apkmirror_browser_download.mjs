@@ -50,25 +50,22 @@ try {
 
   const page = await context.newPage();
   page.setDefaultNavigationTimeout(90000);
-  if (htmlMode) {
-    const waitForClearance = async () => {
-      try {
-        await page.waitForFunction(() => {
-          const title = (document.title || "").toLowerCase();
-          const body = (document.body?.innerText || "").toLowerCase().slice(0, 1600);
-          return !/just a moment|attention required|checking your browser|checking if the site connection is secure|verify you are human|performing security verification/.test(title + " " + body)
-            && (document.body?.innerText || "").trim().length > 80;
-        }, null, { timeout: 90000, polling: 1000 });
-      } catch (error) {
-        const title = await page.title().catch(() => "");
-        const body = await page.locator("body").innerText({ timeout: 3000 }).catch(() => "");
-        console.error(`Browser page did not clear challenge; title=${JSON.stringify(title)}, body=${JSON.stringify(body.slice(0, 500))}`);
-        throw error;
-      }
-    };
-    console.log("APKMirror browser fallback: warming a browser session on the homepage.");
-    await page.goto("https://www.apkmirror.com/", { waitUntil: "domcontentloaded" });
-    await waitForClearance();
+  const waitForClearance = async () => {
+    const state = await page.waitForFunction(() => {
+      const title = (document.title || "").toLowerCase();
+      const body = (document.body?.innerText || "").toLowerCase().slice(0, 2400);
+      if (/you are unable to access|sorry, you have been blocked|website owner to let them know/.test(title + " " + body)) return "blocked";
+      if (/just a moment|attention required|checking your browser|checking if the site connection is secure|verify you are human|performing security verification|cf-chl-|cf-turnstile/.test(title + " " + body)) return false;
+      return (document.body?.innerText || "").trim().length > 80 ? "clear" : false;
+    }, null, { timeout: 90000, polling: 1000 });
+    const result = await state.jsonValue();
+    if (result === "blocked") {
+      const title = await page.title().catch(() => "");
+      const body = await page.locator("body").innerText({ timeout: 3000 }).catch(() => "");
+      throw new Error(`APKMirror explicitly blocked this browser session; title=${JSON.stringify(title)}, body=${JSON.stringify(body.slice(0, 500))}`);
+    }
+  };
+  const dismissConsent = async () => {
     for (const selector of ["#onetrust-accept-btn-handler", "button:has-text('Accept')", "button:has-text('Agree')"]) {
       const button = page.locator(selector).first();
       if (await button.isVisible().catch(() => false)) {
@@ -76,18 +73,29 @@ try {
         break;
       }
     }
+  };
+
+  if (htmlMode) {
+    console.log("APKMirror browser fallback: warming a browser session on the homepage.");
+    await page.goto("https://www.apkmirror.com/", { waitUntil: "domcontentloaded" });
+    await waitForClearance();
+    await dismissConsent();
     console.log("APKMirror browser fallback: opening the requested page in the warmed session.");
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await waitForClearance();
     const html = await page.content();
-    if (/attention required|cf-chl-|cf-turnstile|checking if the site connection is secure|checking your browser|just a moment\.\.\./i.test(html)) {
-      throw new Error("Chromium still received a Cloudflare challenge page.");
+    if (/attention required|cf-chl-|cf-turnstile|checking if the site connection is secure|checking your browser|just a moment\\.\\.\\.|you are unable to access|sorry, you have been blocked|website owner to let them know/i.test(html)) {
+      throw new Error("Chromium still received an APKMirror challenge or access-denied page.");
     }
     await (await import("node:fs/promises")).writeFile(output, html, "utf8");
     const info = await stat(output);
     if (!info.size) throw new Error("Browser returned an empty HTML page.");
     console.log(`APKMirror browser page saved: ${info.size} bytes.`);
   } else {
+    console.log("APKMirror browser fallback: warming a browser session on the APK detail page.");
+    await page.goto(referer, { waitUntil: "domcontentloaded" });
+    await waitForClearance();
+    await dismissConsent();
     console.log("APKMirror browser fallback: opening the final download URL.");
     const downloadPromise = page.waitForEvent("download", { timeout: 90000 });
     const navigationPromise = page.goto(url, { waitUntil: "domcontentloaded", referer })
