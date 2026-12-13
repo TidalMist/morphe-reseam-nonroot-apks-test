@@ -1472,9 +1472,6 @@ build_reseam() {
 				return 1
 			fi
 			;;
-	if [ "$version_mode" = auto ] && [ -n "$version" ] && [ -n "${args[pkg_name]}" ]; then
-		tried_dl+=("apkmirror")
-	fi
 		latest)
 			get_latest_ver=true
 			;;
@@ -1486,6 +1483,9 @@ build_reseam() {
 			version=$version_mode
 			;;
 	esac
+	if [ "$version_mode" = auto ] && [ -n "$version" ] && [ -n "${args[pkg_name]}" ]; then
+		tried_dl+=("apkmirror")
+	fi
 	if [ "$get_latest_ver" = true ]; then
 		if ! isoneof "$dl_from" "${tried_dl[@]}"; then
 			if ! get_"${dl_from}"_resp "${args[${dl_from}_dlurl]}"; then
