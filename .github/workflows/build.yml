@@ -66,9 +66,18 @@ jobs:
           restore-keys: |
             build-downloads-v4-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Install CloakBrowser fallback
+      - name: Install current CloakBrowser (license key)
+        if: ${{ secrets.CLOAKBROWSER_LICENSE_KEY != '' }}
+        run: python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.8.0
+
+      - name: Install legacy keyless CloakBrowser
+        if: ${{ secrets.CLOAKBROWSER_LICENSE_KEY == '' }}
         run: |
-          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.8.0
+          echo "::warning::CLOAKBROWSER_LICENSE_KEY is not configured; using the last keyless CloakBrowser 0.6.5 (Chromium 146, legacy and potentially less effective)."
+          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5
+
+      - name: Prepare CloakBrowser runtime
+        run: |
           python -m playwright install-deps chromium
           python -c "from cloakbrowser import launch; from playwright.sync_api import TimeoutError; print('CloakBrowser and Playwright imports are ready')"
 
