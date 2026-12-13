@@ -93,13 +93,36 @@ jobs:
           docker logs cloudflarebypass
           echo "::warning::CFB did not become ready."
 
-      - name: Build with forced APKMirror method
+      - name: Build Anddea only with forced APKMirror method
         run: |
-          if [ -f config.json ]; then
-            bash ./build.sh config.json
-          else
-            bash ./build.sh config.toml
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import tomllib
+
+          source = Path("config.toml").read_text(encoding="utf-8")
+          section = "[YouTube-Darker-MaterialYou-Morphe]"
+          start = source.find(section)
+          if start < 0:
+              raise SystemExit(f"Required profile not found: {section}")
+          end = source.find("\\n[", start + len(section))
+          if end < 0:
+              end = len(source)
+          block = source[start:end]
+          lines = block.splitlines()
+          enabled_line = next((i for i, line in enumerate(lines[1:], 1) if line.lstrip().startswith("enabled =")), None)
+          if enabled_line is None:
+              lines.insert(1, "enabled = false")
+          else:
+              lines[enabled_line] = "enabled = false"
+          source = source[:start] + "\\n".join(lines) + source[end:]
+          parsed = tomllib.loads(source)
+          if parsed["YouTube-Darker-MaterialYou-Morphe"].get("enabled") is not False:
+              raise SystemExit("Morphe profile was not disabled in the isolated test config")
+          if parsed["YouTube-Darker-MaterialYou-RVX-Anddea"].get("enabled", True) is False:
+              raise SystemExit("Anddea profile must remain enabled in the isolated test config")
+          Path("/tmp/config.apkmirror-relay-test.toml").write_text(source, encoding="utf-8")
+          PY
+          bash ./build.sh /tmp/config.apkmirror-relay-test.toml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ""
