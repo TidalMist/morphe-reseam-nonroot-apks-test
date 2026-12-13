@@ -10,6 +10,14 @@ on:
         type: boolean
         required: false
         default: true
+      apkmirror_html_method:
+        type: string
+        required: false
+        default: auto
+      apkmirror_artifact_format:
+        type: string
+        required: false
+        default: auto
 
   push:
     branches:
@@ -29,10 +37,30 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish APKs to regular GitHub Releases
+        description: Publish APKs to regular GitHub Releases (disabled by default for isolated validation)
         type: boolean
         required: true
-        default: true
+        default: false
+      apkmirror_html_method:
+        description: Force one APKMirror HTML retrieval method
+        type: choice
+        required: true
+        default: flaresolverr
+        options:
+          - auto
+          - direct
+          - flaresolverr
+          - cfb
+          - cloakbrowser
+      apkmirror_artifact_format:
+        description: Force APKMirror artifact format
+        type: choice
+        required: true
+        default: apkm
+        options:
+          - auto
+          - apk
+          - apkm
 
 # Prevent concurrent builds from racing while uploading the same release assets.
 concurrency:
@@ -116,6 +144,9 @@ jobs:
           APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
           APKMIRROR_CFB_URL: http://127.0.0.1:8000/html
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
+          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || 'auto' }}
+          APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'auto' }}
+          GITHUB_REPOSITORY: ""
 
       - name: Get output
         id: get_output
