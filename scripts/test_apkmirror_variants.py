@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from apkmirror_variants import MINAPI_UNRANKED, arch_score, min_api_rank  # noqa: E402
+
+
+class APKMirrorVariantRankingTests(unittest.TestCase):
+    def test_minimum_android_version_is_ranked_numerically(self) -> None:
+        self.assertLess(min_api_rank("Android 8.0+"), min_api_rank("Android 12.0+"))
+        self.assertEqual(min_api_rank("Android 4.0.3+"), 400)
+        self.assertEqual(min_api_rank("unknown"), MINAPI_UNRANKED)
+
+    def test_all_arch_build_requires_universal_or_multi_abi_variant(self) -> None:
+        self.assertEqual(arch_score("universal", "all"), 3)
+        self.assertEqual(arch_score("arm64-v8a + armeabi-v7a", "all"), 2)
+        self.assertEqual(arch_score("arm64-v8a", "all"), -1)
+
+    def test_specific_arch_prefers_exact_over_multi_abi_and_universal(self) -> None:
+        self.assertGreater(arch_score("arm64-v8a", "arm64-v8a"), arch_score("arm64-v8a + armeabi-v7a", "arm64-v8a"))
+        self.assertGreater(arch_score("arm64-v8a + armeabi-v7a", "arm64-v8a"), arch_score("universal", "arm64-v8a"))
+
+
+if __name__ == "__main__":
+    unittest.main()
