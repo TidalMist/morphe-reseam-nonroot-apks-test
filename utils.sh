@@ -5,7 +5,7 @@ CWD=$(pwd)
 TEMP_DIR="temp"
 BIN_DIR="bin"
 BUILD_DIR="build"
-DL_SRCS=("direct" "archive" "apkmirror")
+DL_SRCS=("direct" "archive" "apkmirror" "uptodown")
 
 if [ "${GH_TOKEN-}" ]; then
 	GH_HEADER="Authorization: token ${GH_TOKEN}"
@@ -477,7 +477,7 @@ req() {
 # Avoid broad terms such as "captcha" and "challenge-platform": APKMirror pages
 # can legitimately include those strings in scripts and passive telemetry.
 _apkmirror_is_challenge_html() {
-	LC_ALL=C grep -Eiq 'attention required|cf-chl-|cf-turnstile|checking if the site connection is secure|checking your browser|just a moment\.\.\.|enable javascript and cookies to continue|/cdn-cgi/challenge-platform/' <<<"$1"
+	LC_ALL=C grep -Eiq 'attention required|cf-chl-|cf-turnstile|checking if the site connection is secure|checking your browser|just a moment\.\.\.|enable javascript and cookies to continue|/cdn-cgi/challenge-platform/|you are unable to access|sorry, you have been blocked|website owner to let them know' <<<"$1"
 }
 
 _apkmirror_flaresolverr_get() {
