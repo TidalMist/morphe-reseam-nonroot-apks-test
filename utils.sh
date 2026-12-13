@@ -1291,38 +1291,59 @@ _check_stock_source_signature() {
 
 # Log the original APKMirror artifact (not the patched or merged build output).
 # APKM provenance is based on the original bundle and its signed base.apk.
-_log_apkmirror_stock_source() {
-	local stock_apk=$1 origin=$2 source_file size sha signer temp_dir parts
+# Log the original stock artifact after its signature has been validated.
+# Cached files have no reliable source provenance, so never attribute them to a host.
+_log_stock_package() {
+	local stock_apk=$1 origin=$2 source=${3:-unknown} source_file size sha signer temp_dir parts verify_output source_label
 	if [ -s "${stock_apk}.apkm" ]; then
 		source_file="${stock_apk}.apkm"
 		_validate_apkm_bundle "$source_file" || {
-			epr "Cannot log APKMirror source: APKM bundle failed structural validation."
+			epr "Cannot report stock source: APKM bundle failed structural validation."
 			return 1
 		}
 		parts=$(unzip -Z1 "$source_file" 2>/dev/null | grep -Ec '[.]apk$' || true)
-		temp_dir=$(mktemp -d "${TEMP_DIR}/apkmirror-source.XXXXXX") || return 1
+		[ "$parts" -gt 0 ] || { epr "Cannot report stock source: APKM bundle contains no APK components."; return 1; }
+		temp_dir=$(mktemp -d "${TEMP_DIR}/stock-source.XXXXXX") || return 1
 		if ! unzip -p "$source_file" base.apk >"$temp_dir/base.apk" || [ ! -s "$temp_dir/base.apk" ]; then
 			rm -rf "$temp_dir"
-			epr "Cannot log APKMirror source: APKM base.apk could not be extracted."
+			epr "Cannot report stock source: APKM base.apk could not be extracted."
 			return 1
 		fi
-		signer=$(_apksigner_output_certificate_sha256 "$(java -jar "$APKSIGNER" verify --verbose --print-certs "$temp_dir/base.apk" 2>&1)")
+		if ! verify_output=$(java -jar "$APKSIGNER" verify --verbose --print-certs "$temp_dir/base.apk" 2>&1); then
+			rm -rf "$temp_dir"
+			epr "Cannot report stock source: APKM base.apk signature verification failed."
+			return 1
+		fi
+		signer=$(_apksigner_output_certificate_sha256 "$verify_output")
 		rm -rf "$temp_dir"
-		[ -n "$signer" ] || { epr "Cannot log APKMirror source: APKM base.apk signer is unavailable."; return 1; }
+		[ -n "$signer" ] || { epr "Cannot report stock source: APKM base.apk signer is unavailable."; return 1; }
 		size=$(stat -c '%s' "$source_file" 2>/dev/null || echo unknown)
 		sha=$(sha256sum "$source_file" | awk '{print $1}') || return 1
-		pr "APKMirror source confirmed: APKM split bundle ($origin); size=${size} bytes; APK components=${parts}; bundle_sha256=${sha}; base_signer_sha256=${signer}; signature=verified."
 	else
 		source_file=$stock_apk
 		_validate_download_file "$source_file" "$source_file" || {
-			epr "Cannot log APKMirror source: standalone APK failed ZIP validation."
+			epr "Cannot report stock source: standalone APK failed ZIP validation."
 			return 1
 		}
-		signer=$(_apksigner_output_certificate_sha256 "$(java -jar "$APKSIGNER" verify --verbose --print-certs "$source_file" 2>&1)")
-		[ -n "$signer" ] || { epr "Cannot log APKMirror source: standalone APK signer is unavailable."; return 1; }
+		if ! verify_output=$(java -jar "$APKSIGNER" verify --verbose --print-certs "$source_file" 2>&1); then
+			epr "Cannot report stock source: standalone APK signature verification failed."
+			return 1
+		fi
+		signer=$(_apksigner_output_certificate_sha256 "$verify_output")
+		[ -n "$signer" ] || { epr "Cannot report stock source: standalone APK signer is unavailable."; return 1; }
 		size=$(stat -c '%s' "$source_file" 2>/dev/null || echo unknown)
 		sha=$(sha256sum "$source_file" | awk '{print $1}') || return 1
-		pr "APKMirror source confirmed: standalone APK ($origin); size=${size} bytes; apk_sha256=${sha}; signer_sha256=${signer}; signature=verified."
+	fi
+
+	if [ "$origin" = downloaded ]; then
+		source_label="downloaded from $source"
+	else
+		source_label="cached; original download source unknown"
+	fi
+	if [ -s "${stock_apk}.apkm" ]; then
+		pr "Stock package verified: APKM split bundle ($source_label); size=${size} bytes; APK components=${parts}; bundle_sha256=${sha}; base_signer_sha256=${signer}; signature=verified."
+	else
+		pr "Stock package verified: standalone APK ($source_label); size=${size} bytes; apk_sha256=${sha}; signer_sha256=${signer}; signature=verified."
 	fi
 }
 
@@ -1404,7 +1425,7 @@ build_reseam() {
 	local version_f=${version// /}
 	version_f=${version_f#v}
 	local stock_apk="${TEMP_DIR}/${pkg_name}-${version_f}-${arch_f}.apk"
-	local stock_source_origin=cached
+	local stock_source_origin=cached stock_source_name=unknown
 	if [ -e "$stock_apk" ] && ! _validate_download_file "$stock_apk" "$stock_apk"; then
 		wpr "Cached stock APK is damaged; removing it: $stock_apk"
 		rm -f "$stock_apk"
@@ -1447,6 +1468,7 @@ build_reseam() {
 					continue
 				fi
 			fi
+			stock_source_name=$dl_p
 			break
 		done
 		if [ ! -f "$stock_apk" ]; then
@@ -1455,9 +1477,7 @@ build_reseam() {
 		fi
 	fi
 
-	if [ "$dl_from" = apkmirror ]; then
-		_log_apkmirror_stock_source "$stock_apk" "$stock_source_origin" || return 1
-	fi
+	_log_stock_package "$stock_apk" "$stock_source_origin" "$stock_source_name" || return 1
 
 	local sig_op
 	if [ -f "${stock_apk}.apkm" ]; then
@@ -1594,6 +1614,7 @@ build_rv() {
 	local version_f=${version// /}
 	version_f=${version_f#v}
 	local stock_apk="${TEMP_DIR}/${pkg_name}-${version_f}-${arch_f}.apk"
+	local stock_source_origin=cached stock_source_name=unknown
 	if [ -e "$stock_apk" ] && ! _validate_download_file "$stock_apk" "$stock_apk"; then
 		wpr "Cached stock APK is damaged; removing it: $stock_apk"
 		rm -f "$stock_apk"
@@ -1612,6 +1633,7 @@ build_rv() {
 		fi
 	fi
 	if [ ! -f "$stock_apk" ]; then
+		stock_source_origin=downloaded
 		for dl_p in "${DL_SRCS[@]}"; do
 			if [ -z "${args[${dl_p}_dlurl]}" ]; then continue; fi
 			pr "Downloading '${table}' from '${dl_p}'"
@@ -1635,6 +1657,7 @@ build_rv() {
 					continue
 				fi
 			fi
+			stock_source_name=$dl_p
 			break
 		done
 		if [ ! -f "$stock_apk" ]; then
@@ -1642,6 +1665,8 @@ build_rv() {
 			return 1
 		fi
 	fi
+
+	_log_stock_package "$stock_apk" "$stock_source_origin" "$stock_source_name" || return 1
 
 	local sig_op
 	if [ -f "${stock_apk}.apkm" ]; then
