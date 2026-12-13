@@ -76,7 +76,7 @@ jobs:
         if: ${{ env.CLOAKBROWSER_LICENSE_KEY == '' }}
         run: |
           echo "::warning::CLOAKBROWSER_LICENSE_KEY is not configured; using the last keyless CloakBrowser 0.6.5 (Chromium 146, legacy and potentially less effective)."
-          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5
+          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1"
 
       - name: Prepare CloakBrowser runtime
         run: |
