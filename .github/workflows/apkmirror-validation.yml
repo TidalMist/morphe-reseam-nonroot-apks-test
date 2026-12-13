@@ -13,7 +13,7 @@ on:
         description: APKMirror HTML retrieval method
         type: choice
         required: true
-        default: cfb
+        default: cloakbrowser
         options:
           - direct
           - flaresolverr
@@ -99,5 +99,5 @@ jobs:
           APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
           APKMIRROR_CFB_URL: http://127.0.0.1:8000/html
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
-          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || 'cfb' }}
+          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || 'cloakbrowser' }}
           APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'apkm' }}
