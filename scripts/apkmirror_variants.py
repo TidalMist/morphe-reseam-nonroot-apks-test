@@ -87,7 +87,9 @@ def arch_score(value, requested):
         if "universal" in text or "noarch" in text:
             return 3
         tokens = [part.strip() for part in text.split("+") if part.strip()]
-        return 2 if len(tokens) > 1 else 1
+        # A catch-all build must not silently select a single-ABI artifact:
+        # it would produce an incomplete "all" APK and omit other architectures.
+        return 2 if len(tokens) > 1 else -1
     if "universal" in text or "noarch" in text:
         return 2
     tokens = [part.strip() for part in text.split("+") if part.strip()]
