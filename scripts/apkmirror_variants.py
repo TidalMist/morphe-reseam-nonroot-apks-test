@@ -70,12 +70,12 @@ class VariantParser(HTMLParser):
 
 
 def norm(value):
-    return re.sub(r"\\s+", " ", value or "").strip().lower()
+    return re.sub(r"\s+", " ", value or "").strip().lower()
 
 
 def min_api_rank(value):
     """Lower rank means the variant supports older Android releases."""
-    match = re.search(r"android\\s*(\\d+)(?:\\.(\\d+))?", norm(value))
+    match = re.search(r"android\s*(\d+)(?:\.(\d+))?", norm(value))
     if not match:
         return MINAPI_UNRANKED
     return int(match.group(1)) * 100 + int(match.group(2) or 0)
@@ -110,14 +110,14 @@ def density_score(value, requested):
             return 5
         if "anydpi" in text:
             return 4
-        return 2 if re.search(r"\\d+\\s*-\\s*\\d+\\s*dpi|\\d+dpi", text) else 0
-    number = re.search(r"\\d+", requested)
+        return 2 if re.search(r"\d+\s*-\s*\d+\s*dpi|\d+dpi", text) else 0
+    number = re.search(r"\d+", requested)
     if not number:
         return 1
     dpi = int(number.group())
     if "nodpi" in text or "anydpi" in text:
         return 4
-    ranges = re.findall(r"(\\d+)\\s*-\\s*(\\d+)\\s*dpi", text)
+    ranges = re.findall(r"(\d+)\s*-\s*(\d+)\s*dpi", text)
     if ranges:
         scores = []
         for low, high in ranges:
@@ -127,7 +127,7 @@ def density_score(value, requested):
             distance = min(abs(dpi - low), abs(dpi - high))
             scores.append(max(1, 3 - distance // 160))
         return max(scores)
-    fixed = re.search(r"(?<![\\d-])(\\d+)dpi", text)
+    fixed = re.search(r"(?<![\d-])(\d+)dpi", text)
     return 4 if fixed and int(fixed.group(1)) == dpi else 1
 
 
@@ -141,7 +141,7 @@ def main():
     candidates = []
     for index, row in enumerate(parser.rows):
         row_text = " ".join(row["text"])
-        if not re.search(r"\\b" + requested_type + r"\\b", row_text, re.IGNORECASE):
+        if not re.search(r"\b" + requested_type + r"\b", row_text, re.IGNORECASE):
             continue
         href = (row["href"] or "").replace("&amp;", "&").strip()
         if not href:
