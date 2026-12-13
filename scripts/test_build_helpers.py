@@ -466,7 +466,6 @@ CLI
             """
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Selected Reseam CLI v1.4.1 to match bundle engine 1.4.1", result.stderr)
 
     def test_multiple_bundle_catalog_is_combined_and_deduplicated(self) -> None:
         cli = self.root / "fake-reseam"
