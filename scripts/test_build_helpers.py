@@ -100,7 +100,7 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
         standalone = self.temp_dir / "standalone.apk"
         with zipfile.ZipFile(standalone, "w") as apk:
             apk.writestr("AndroidManifest.xml", b"manifest")
-        bundle = self.temp_dir / "cached.apkm"
+        bundle = self.temp_dir / "cached.apk.apkm"
         with zipfile.ZipFile(bundle, "w") as apkm:
             for name in ("base.apk", "split_config.en.apk"):
                 component = self.root / name
