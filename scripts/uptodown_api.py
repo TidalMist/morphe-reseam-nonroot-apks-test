@@ -2,7 +2,6 @@
 """Resolve an Uptodown file ID through the official Android client's public API."""
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
@@ -26,8 +25,21 @@ TIMEOUT = 30
 
 def request(url: str, *, data: bytes | None = None, headers: dict[str, str] | None = None):
     req = urllib.request.Request(url, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
-        return json.loads(response.read().decode("utf-8"))
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if attempt == 0 and exc.code in (429, 500, 502, 503, 504):
+                time.sleep(1.5)
+                continue
+            raise
+        except urllib.error.URLError:
+            if attempt == 0:
+                time.sleep(1.5)
+                continue
+            raise
+    raise RuntimeError("Uptodown API request failed after retry")
 
 
 def get_token() -> str:
