@@ -55,16 +55,7 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      - name: Restore build downloads cache
-        uses: actions/cache@v6
-        with:
-          path: |
-            temp
-            module/bin
-          # v4 intentionally starts with an empty cache after APKMirror verification.
-          key: build-downloads-v4-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
-          restore-keys: |
-            build-downloads-v4-${{ runner.os }}-${{ runner.arch }}-
+      # Build-download cache is temporarily disabled for a clean APKMirror fallback validation.
 
       - name: Install verified CloakBrowser fallback
         run: |
