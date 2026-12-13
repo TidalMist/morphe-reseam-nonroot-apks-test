@@ -562,8 +562,16 @@ apkmirror_req() {
 	local session_dir=${TEMP_DIR:-/tmp}
 	APKMIRROR_LAST_RESPONSE=""
 	APKMIRROR_HARD_BLOCK=0
+	case "${GITHUB_REF_NAME:-}" in
+		test/apkmirror-direct) APKMIRROR_TEST_METHOD=direct ;;
+		test/apkmirror-flaresolverr) APKMIRROR_TEST_METHOD=flaresolverr ;;
+		test/apkmirror-cfb) APKMIRROR_TEST_METHOD=cfb ;;
+		test/apkmirror-playwright) APKMIRROR_TEST_METHOD=playwright ;;
+		*) APKMIRROR_TEST_METHOD=all ;;
+	esac
 	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
 	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
+	if [ "$APKMIRROR_TEST_METHOD" = direct ] || [ "$APKMIRROR_TEST_METHOD" = all ]; then
 	if [ -n "$cookie_header" ]; then
 		response=$(_req "$url" - \
 			-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
@@ -573,13 +581,9 @@ apkmirror_req() {
 	else
 		response=$(req "$url" - 2>/dev/null) || response=""
 	fi
-	case "${GITHUB_REF_NAME:-}" in
-		test/apkmirror-direct) APKMIRROR_TEST_METHOD=direct ;;
-		test/apkmirror-flaresolverr) APKMIRROR_TEST_METHOD=flaresolverr ;;
-		test/apkmirror-cfb) APKMIRROR_TEST_METHOD=cfb ;;
-		test/apkmirror-playwright) APKMIRROR_TEST_METHOD=playwright ;;
-		*) APKMIRROR_TEST_METHOD=all ;;
-	esac
+	else
+		response=""
+	fi
 	if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then
 		APKMIRROR_LAST_RESPONSE=$response
 		_apkmirror_is_hard_block_html "$response" && APKMIRROR_HARD_BLOCK=1
