@@ -652,7 +652,6 @@ apkmirror_download() {
 		done
 		browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
 		rm -f "$browser_tmp"
-		rm -f "$browser_tmp"
 		if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
 			wpr "HTTP APKMirror download failed; trying the Playwright browser fallback."
 			if node scripts/apkmirror_browser_download.mjs download "$url" "$referer" "$browser_tmp" \
