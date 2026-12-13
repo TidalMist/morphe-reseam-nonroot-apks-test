@@ -21,6 +21,8 @@ remove-rv-integrations-checks = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 [YouTube-Darker-MaterialYou-RVX-Anddea]
 app-name = "youtube-darker-materialyou"
+pkg-name = "com.google.android.youtube"
+version = "auto"
 patches-source = "anddea/revanced-patches"
 patches-version = "dev"
 reseam-args = [
@@ -49,6 +51,8 @@ excluded-patches = "'Change header' 'Custom branding'"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 [YouTube-Darker-MaterialYou-Morphe]
 app-name = "youtube-darker-materialyou"
+pkg-name = "com.google.android.youtube"
+version = "auto"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
 build-mode = "apk"
