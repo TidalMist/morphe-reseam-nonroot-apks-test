@@ -16,6 +16,8 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 BROWSER_ARGS = ["--no-sandbox", "--disable-dev-shm-usage"]
 NAVIGATION_TIMEOUT_MS = 90_000
 NETWORK_IDLE_TIMEOUT_MS = 15_000
+CHALLENGE_WAIT_TIMEOUT_MS = 60_000
+CHALLENGE_POLL_INTERVAL_MS = 5_000
 CHALLENGE_MARKERS = (
     "attention required",
     "cf-chl",
@@ -40,6 +42,35 @@ def wait_after_navigation(page) -> None:
             "CloakBrowser: network-idle wait timed out; inspecting loaded page.",
             file=sys.stderr,
         )
+
+
+def challenge_state(page) -> tuple[str, list[str]]:
+    title = page.title()
+    body = page.locator("body").inner_text(timeout=5_000)
+    visible = f"{title} {body}".lower()
+    matched = [marker for marker in CHALLENGE_MARKERS if marker in visible]
+    return title, matched
+
+
+def wait_for_challenge_clear(page) -> None:
+    deadline_ms = CHALLENGE_WAIT_TIMEOUT_MS
+    elapsed_ms = 0
+    while elapsed_ms < deadline_ms:
+        title, matched = challenge_state(page)
+        if not matched:
+            return
+        print(
+            f"CloakBrowser: Cloudflare challenge still active "
+            f"({elapsed_ms // 1000}s elapsed, title={title!r}); waiting."
+        )
+        page.wait_for_timeout(CHALLENGE_POLL_INTERVAL_MS)
+        elapsed_ms += CHALLENGE_POLL_INTERVAL_MS
+    title, matched = challenge_state(page)
+    raise RuntimeError(
+        f"Cloudflare challenge did not clear within "
+        f"{CHALLENGE_WAIT_TIMEOUT_MS // 1000}s; "
+        f"title={title!r}, matched_markers={matched}"
+    )
 
 
 def validate_page(source: str, page) -> None:
@@ -67,6 +98,7 @@ def fetch_html(url: str, output: Path) -> None:
         print(f"CloakBrowser: opening APKMirror page: {url}")
         page.goto(url, wait_until="domcontentloaded", timeout=NAVIGATION_TIMEOUT_MS)
         wait_after_navigation(page)
+        wait_for_challenge_clear(page)
         source = page.content()
         validate_page(source, page)
         if len(source.strip()) < 80:
@@ -88,6 +120,9 @@ def download_file(url: str, referer: str, output: Path) -> None:
         print(f"CloakBrowser: opening APKMirror download referer: {referer}")
         page.goto(referer, wait_until="domcontentloaded", timeout=NAVIGATION_TIMEOUT_MS)
         wait_after_navigation(page)
+        wait_for_challenge_clear(page)
+        source = page.content()
+        validate_page(source, page)
         with page.expect_download(timeout=NAVIGATION_TIMEOUT_MS) as download_info:
             page.evaluate(
                 """url => {
