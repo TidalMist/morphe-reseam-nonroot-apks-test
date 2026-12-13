@@ -51,14 +51,34 @@ try {
   const page = await context.newPage();
   page.setDefaultNavigationTimeout(90000);
   if (htmlMode) {
-    console.log("APKMirror browser fallback: opening a page and waiting for Cloudflare clearance.");
+    const waitForClearance = async () => {
+      try {
+        await page.waitForFunction(() => {
+          const title = (document.title || "").toLowerCase();
+          const body = (document.body?.innerText || "").toLowerCase().slice(0, 1600);
+          return !/just a moment|attention required|checking your browser|checking if the site connection is secure|verify you are human|performing security verification/.test(title + " " + body)
+            && (document.body?.innerText || "").trim().length > 80;
+        }, null, { timeout: 90000, polling: 1000 });
+      } catch (error) {
+        const title = await page.title().catch(() => "");
+        const body = await page.locator("body").innerText({ timeout: 3000 }).catch(() => "");
+        console.error(`Browser page did not clear challenge; title=${JSON.stringify(title)}, body=${JSON.stringify(body.slice(0, 500))}`);
+        throw error;
+      }
+    };
+    console.log("APKMirror browser fallback: warming a browser session on the homepage.");
+    await page.goto("https://www.apkmirror.com/", { waitUntil: "domcontentloaded" });
+    await waitForClearance();
+    for (const selector of ["#onetrust-accept-btn-handler", "button:has-text('Accept')", "button:has-text('Agree')"]) {
+      const button = page.locator(selector).first();
+      if (await button.isVisible().catch(() => false)) {
+        await button.click({ timeout: 3000 }).catch(() => {});
+        break;
+      }
+    }
+    console.log("APKMirror browser fallback: opening the requested page in the warmed session.");
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.waitForFunction(() => {
-      const title = (document.title || "").toLowerCase();
-      const body = (document.body?.innerText || "").toLowerCase().slice(0, 1200);
-      return !/just a moment|attention required|checking your browser|checking if the site connection is secure|verify you are human/.test(title + " " + body)
-        && (document.body?.innerText || "").trim().length > 80;
-    }, { timeout: 90000, polling: 1000 });
+    await waitForClearance();
     const html = await page.content();
     if (/attention required|cf-chl-|cf-turnstile|checking if the site connection is secure|checking your browser|just a moment\.\.\./i.test(html)) {
       throw new Error("Chromium still received a Cloudflare challenge page.");
