@@ -946,9 +946,15 @@ dl_apkmirror() {
 	rm -f "$output" "${output}.apkm"
 	if [ "$arch" = "arm-v7a" ]; then arch="armeabi-v7a"; fi
 	local resp apkmname dlurl=""
-	apkmname=$($HTMLQ "h1.marginZero" --text <<<"$__APKMIRROR_RESP__")
+	apkmname=$($HTMLQ "h1.marginZero" --text <<<"${__APKMIRROR_RESP__-}")
+	if [ -z "$apkmname" ]; then
+		# With version=auto, the patch bundle already identifies the supported
+		# version. Skip the blocked app listing and open its release page directly.
+		apkmname="${url%/}"
+		apkmname="${apkmname##*/}"
+	fi
 	apkmname="${apkmname,,}" apkmname="${apkmname// /-}" apkmname="${apkmname//[^a-z0-9-]/}"
-	url="${url}/${apkmname}-${version//./-}-release/"
+	url="${url%/}/${apkmname}-${version//./-}-release/"
 	resp=$(apkmirror_req "$url" -) || return 1
 	# Always attempt explicit variant rows first; never infer a direct APK
 	# merely because an outdated table selector failed to recognize the page.
@@ -1466,6 +1472,9 @@ build_reseam() {
 				return 1
 			fi
 			;;
+	if [ "$version_mode" = auto ] && [ -n "$version" ] && [ -n "${args[pkg_name]}" ]; then
+		tried_dl+=("apkmirror")
+	fi
 		latest)
 			get_latest_ver=true
 			;;
@@ -1658,6 +1667,9 @@ build_rv() {
 	else
 		version=$version_mode
 		p_patcher_args+=("-f")
+	fi
+	if [ "$version_mode" = auto ] && [ -n "$version" ] && [ "$get_latest_ver" != true ] && [ -n "${args[pkg_name]}" ]; then
+		tried_dl+=("apkmirror")
 	fi
 	if [ $get_latest_ver = "true" ]; then
 		if ! isoneof "$dl_from" "${tried_dl[@]}"; then
