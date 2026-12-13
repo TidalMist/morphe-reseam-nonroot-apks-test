@@ -594,7 +594,7 @@ apkmirror_req() {
 
 apkmirror_download() {
 	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
-	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok
+	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp
 	(
 		flock 9 || exit 1
 		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
@@ -621,7 +621,22 @@ apkmirror_download() {
 				apkmirror_req "$referer" - >/dev/null || break
 			fi
 		done
-		epr "APKMirror binary download failed after refreshing the session: $url"
+		browser_tmp="${output}.browser.part.$"
+		rm -f "$browser_tmp"
+		if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
+			wpr "HTTP APKMirror download failed; trying the Playwright browser fallback."
+			if node scripts/apkmirror_browser_download.mjs "$url" "$referer" "$browser_tmp" \
+				"$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
+				_validate_download_file "$browser_tmp" "$output"; then
+				mv -f "$browser_tmp" "$output" || exit 1
+				_write_download_digest "$output" || exit 1
+				pr "APKMirror Playwright fallback downloaded and structurally validated the file."
+				exit 0
+			fi
+			wpr "Playwright browser fallback did not produce a valid APKMirror download."
+		fi
+		rm -f "$browser_tmp"
+		epr "APKMirror binary download failed after HTTP retries and browser fallback: $url"
 		exit 1
 	) 9>"$session_dir/apkmirror-download.lock"
 }
