@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Select APKMirror variants from their semantic labels, ABI and density."""
+"""Select APKMirror variants by artifact type, ABI, minimum Android and density."""
 from html.parser import HTMLParser
 import re
 from urllib.parse import urljoin
 
 BASE = "https://www.apkmirror.com"
+MINAPI_UNRANKED = 999999
 
 
 class VariantParser(HTMLParser):
@@ -13,18 +14,24 @@ class VariantParser(HTMLParser):
         self.rows, self.row = [], None
         self.div_depth = 0
         self.badge_depth = 0
+        self.cell_depth = 0
+        self.current_cell = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         classes = set((attrs.get("class") or "").split())
         if tag == "div" and "table-row" in classes and self.row is None:
-            self.row = {"text": [], "badge": [], "href": ""}
+            self.row = {"text": [], "badge": [], "href": "", "cells": []}
             self.div_depth = 1
             return
         if self.row is None:
             return
         if tag == "div":
             self.div_depth += 1
+            if "table-cell" in classes and self.cell_depth == 0:
+                self.current_cell = []
+            if self.cell_depth > 0 or "table-cell" in classes:
+                self.cell_depth += 1
         if tag in ("span", "div") and "apkm-badge" in classes:
             self.badge_depth += 1
         if tag == "a" and "accent_color" in classes and not self.row["href"]:
@@ -36,11 +43,19 @@ class VariantParser(HTMLParser):
         if tag in ("span", "div") and self.badge_depth:
             self.badge_depth -= 1
         if tag == "div":
+            if self.cell_depth > 0:
+                self.cell_depth -= 1
+                if self.cell_depth == 0:
+                    value = " ".join(" ".join(self.current_cell or []).split())
+                    self.row["cells"].append(value)
+                    self.current_cell = None
             self.div_depth -= 1
             if self.div_depth == 0:
                 self.rows.append(self.row)
                 self.row = None
                 self.badge_depth = 0
+                self.cell_depth = 0
+                self.current_cell = None
 
     def handle_data(self, data):
         if self.row is None:
@@ -48,29 +63,41 @@ class VariantParser(HTMLParser):
         value = " ".join(data.split())
         if value:
             self.row["text"].append(value)
+            if self.cell_depth > 0 and self.current_cell is not None:
+                self.current_cell.append(value)
             if self.badge_depth:
                 self.row["badge"].append(value)
 
 
 def norm(value):
-    return re.sub(r"\s+", " ", value or "").strip().lower()
+    return re.sub(r"\\s+", " ", value or "").strip().lower()
 
 
-def arch_score(text, requested):
-    text, requested = norm(text), norm(requested)
-    if not requested or requested == "all":
-        return 2 if "universal" in text or "noarch" in text else 1
-    if requested in text:
-        return 4
-    if requested == "arm64-v8a" and "arm64-v8a + armeabi-v7a" in text:
-        return 3
+def min_api_rank(value):
+    """Lower rank means the variant supports older Android releases."""
+    match = re.search(r"android\\s*(\\d+)(?:\\.(\\d+))?", norm(value))
+    if not match:
+        return MINAPI_UNRANKED
+    return int(match.group(1)) * 100 + int(match.group(2) or 0)
+
+
+def arch_score(value, requested):
+    text, requested = norm(value), norm(requested)
+    if not requested or requested in ("all", "auto"):
+        if "universal" in text or "noarch" in text:
+            return 3
+        tokens = [part.strip() for part in text.split("+") if part.strip()]
+        return 2 if len(tokens) > 1 else 1
     if "universal" in text or "noarch" in text:
         return 2
-    return -1
+    tokens = [part.strip() for part in text.split("+") if part.strip()]
+    if requested not in tokens:
+        return -1
+    return 4 if len(tokens) == 1 else 3
 
 
-def density_score(text, requested):
-    text, requested = norm(text), norm(requested)
+def density_score(value, requested):
+    text, requested = norm(value), norm(requested)
     if not requested or requested == "all":
         return 1
     if requested in text:
@@ -80,15 +107,14 @@ def density_score(text, requested):
             return 5
         if "anydpi" in text:
             return 4
-        # A split bundle can be the only available option even without a nodpi row.
-        return 2 if re.search(r"\d+\s*-\s*\d+\s*dpi|\d+dpi", text) else 0
-    number = re.search(r"\d+", requested)
+        return 2 if re.search(r"\\d+\\s*-\\s*\\d+\\s*dpi|\\d+dpi", text) else 0
+    number = re.search(r"\\d+", requested)
     if not number:
         return 1
     dpi = int(number.group())
     if "nodpi" in text or "anydpi" in text:
         return 4
-    ranges = re.findall(r"(\d+)\s*-\s*(\d+)\s*dpi", text)
+    ranges = re.findall(r"(\\d+)\\s*-\\s*(\\d+)\\s*dpi", text)
     if ranges:
         scores = []
         for low, high in ranges:
@@ -98,7 +124,7 @@ def density_score(text, requested):
             distance = min(abs(dpi - low), abs(dpi - high))
             scores.append(max(1, 3 - distance // 160))
         return max(scores)
-    fixed = re.search(r"(?<![\d-])(\d+)dpi", text)
+    fixed = re.search(r"(?<![\\d-])(\\d+)dpi", text)
     return 4 if fixed and int(fixed.group(1)) == dpi else 1
 
 
@@ -112,17 +138,23 @@ def main():
     candidates = []
     for index, row in enumerate(parser.rows):
         row_text = " ".join(row["text"])
-        # Some APKMirror responses move the badge class or wrap its label in
-        # extra spans. The variant row's visible text is the stable signal.
-        if not re.search(r"\b" + requested_type + r"\b", row_text, re.IGNORECASE):
+        if not re.search(r"\\b" + requested_type + r"\\b", row_text, re.IGNORECASE):
             continue
         href = (row["href"] or "").replace("&amp;", "&").strip()
         if not href:
             continue
-        text = row_text
-        a, d = arch_score(text, requested_arch), density_score(text, requested_dpi)
-        if a >= 0 and d > 0:
-            candidates.append(((a, d, -index), urljoin(BASE, href)))
+        cells = row["cells"]
+        arch_text = cells[1] if len(cells) > 1 else row_text
+        min_api_text = cells[2] if len(cells) > 2 else ""
+        density_text = cells[3] if len(cells) > 3 else row_text
+        arch = arch_score(arch_text, requested_arch)
+        density = density_score(density_text, requested_dpi)
+        min_api = min_api_rank(min_api_text)
+        if arch >= 0 and density > 0:
+            # Prefer the lowest minimum Android version first, then the most
+            # specific ABI and density match, preserving APKMirror table order
+            # only as the final tie-breaker.
+            candidates.append(((min_api, -arch, -density, -index), urljoin(BASE, href)))
     if not candidates:
         print(
             "APKMirror variant selection failed: "
@@ -133,11 +165,11 @@ def main():
         for index, row in enumerate(parser.rows[:8]):
             print(
                 f"APKMirror row {index + 1}: text={' '.join(row['text'])[:240]!r}, "
-                f"href={row['href']!r}",
+                f"cells={row['cells']!r}, href={row['href']!r}",
                 file=sys.stderr,
             )
         raise SystemExit(1)
-    candidates.sort(key=lambda item: item[0], reverse=True)
+    candidates.sort(key=lambda item: item[0])
     print(candidates[0][1])
 
 
