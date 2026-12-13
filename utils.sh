@@ -594,13 +594,12 @@ apkmirror_req() {
 				fi
 				local browser_html
 				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
-				if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
-					wpr "HTTP HTML methods failed; trying the Playwright browser page fallback: $url"
-					if node scripts/apkmirror_browser_download.mjs html "$url" "$browser_html" \
-						"$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
+				if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_cloak_download.py" ]; then
+					wpr "HTTP HTML methods failed; trying the CloakBrowser page fallback: $url"
+					if python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" &&
 						[ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
 						response=$(cat "$browser_html")
-						pr "Playwright returned a non-challenge APKMirror HTML page." >&2
+						pr "CloakBrowser returned a non-challenge APKMirror HTML page." >&2
 					else
 						rm -f "$browser_html"
 						epr "All APKMirror HTML methods failed for: $url"
@@ -657,17 +656,16 @@ apkmirror_download() {
 		done
 		browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
 		rm -f "$browser_tmp"
-		if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
-			wpr "HTTP APKMirror download failed; trying the Playwright browser fallback."
-			if node scripts/apkmirror_browser_download.mjs download "$url" "$referer" "$browser_tmp" \
-				"$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
+		if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_cloak_download.py" ]; then
+			wpr "HTTP APKMirror download failed; trying the CloakBrowser browser fallback."
+			if python3 scripts/apkmirror_cloak_download.py download "$url" "$referer" "$browser_tmp" &&
 				_validate_download_file "$browser_tmp" "$output"; then
 				mv -f "$browser_tmp" "$output" || exit 1
 				_write_download_digest "$output" || exit 1
-				pr "APKMirror Playwright fallback downloaded and structurally validated the file."
+				pr "APKMirror CloakBrowser fallback downloaded and structurally validated the file."
 				exit 0
 			fi
-			wpr "Playwright browser fallback did not produce a valid APKMirror download."
+			wpr "CloakBrowser browser fallback did not produce a valid APKMirror download."
 		fi
 		rm -f "$browser_tmp"
 		epr "APKMirror binary download failed after HTTP retries and browser fallback: $url"
