@@ -589,8 +589,7 @@ apkmirror_req() {
 				response=$APKMIRROR_RESPONSE
 			else
 				if [ "$APKMIRROR_HARD_BLOCK" = 1 ] || _apkmirror_is_hard_block_html "$APKMIRROR_LAST_RESPONSE"; then
-					wpr "APKMirror explicitly blocked this runner; skipping the browser retry and moving to the next source."
-					return 1
+					wpr "HTTP solvers received an explicit APKMirror block; trying the isolated CloakBrowser session before abandoning APKMirror."
 				fi
 				local browser_html
 				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
