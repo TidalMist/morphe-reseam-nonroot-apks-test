@@ -251,6 +251,22 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_apkmirror_forced_relay_uses_helper_and_saves_session(self) -> None:
+        result = self._utils_bash(
+            """python3() {
+                [[ "$1" == scripts/apkmirror_http_fallback.py && "$2" == html ]] || return 2
+                printf '<html>APKMirror relay page</html>' > "$4"
+                printf 'relay-cookie=ok' > "$5"
+                printf 'Mozilla/5.0 relay' > "$6"
+            }
+            APKMIRROR_TEST_HTML_METHOD=relay
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html>APKMirror relay page</html>' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'relay-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 relay' ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_apkmirror_download_refreshes_solver_session_once(self) -> None:
         result = self._utils_bash(
             """printf 'old-cookie' > "$TEMP_DIR/apkmirror-cookies.txt"
