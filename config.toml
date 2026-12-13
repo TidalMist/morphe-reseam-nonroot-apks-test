@@ -35,7 +35,9 @@ build-mode = "apk"
 included-patches = "'Change version code'"
 excluded-patches = ""
 remove-rv-integrations-checks = false
+pkg-name = "com.google.android.youtube"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
+uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 [YouTube-Morphe]
 enabled = false
 app-name = "youtube"
@@ -56,7 +58,9 @@ rv-brand = "morphe"
 patcher-args = "-e 'Theme' -OdarkThemeColor=@color/m3_ref_palette_dynamic_neutral_variant6 -OlightThemeColor=@color/m3_ref_palette_dynamic_neutral_variant98"
 included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
+pkg-name = "com.google.android.youtube"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
+uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 [MaterialYou-rv]
 enabled = false
 app-name = "materiialyou"
