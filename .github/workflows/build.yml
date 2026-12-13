@@ -139,13 +139,15 @@ jobs:
             exit 0
           fi
           for attempt in {1..45}; do
-            if curl -sS --max-time 5 -o /dev/null http://127.0.0.1:8000/; then
+            if response=$(curl -fsS --max-time 5 http://127.0.0.1:8000/browsers 2>/dev/null) &&
+               jq -e '(.total // 0) > 0' <<<"$response" >/dev/null; then
+              echo "CloudflareBypassForScraping browser pool is ready: $response"
               exit 0
             fi
             sleep 2
           done
           docker logs cloudflarebypass
-          echo "::warning::CloudflareBypassForScraping did not become ready; APKMirror will continue without this fallback."
+          echo "::warning::CloudflareBypassForScraping browser pool did not become ready; APKMirror will continue without this fallback."
 
       - name: Build modules/APKs
         run: if [ -f "config.json" ]; then bash ./build.sh config.json; else bash ./build.sh config.toml; fi
