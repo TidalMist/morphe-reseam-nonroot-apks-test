@@ -566,24 +566,24 @@ apkmirror_req() {
 	if [ "$test_method" != auto ]; then
 		case "$test_method" in
 			direct)
-				wpr "APKMirror validation: forcing Direct HTTP for HTML: $url"
+				pr "APKMirror validation: forcing Direct HTTP for HTML: $url"
 				response=$(req "$url" - 2>/dev/null) || response=""
 				if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then response=""; fi
 				;;
 			flaresolverr)
-				wpr "APKMirror validation: forcing FlareSolverr for HTML: $url"
+				pr "APKMirror validation: forcing FlareSolverr for HTML: $url"
 				_apkmirror_flaresolverr_get "$url" || return 1
 				response=$APKMIRROR_RESPONSE
 				;;
 			cfb)
-				wpr "APKMirror validation: forcing CloudflareBypassForScraping for HTML: $url"
+				pr "APKMirror validation: forcing CloudflareBypassForScraping for HTML: $url"
 				_apkmirror_cloudflarebypass_get "$url" || return 1
 				response=$APKMIRROR_RESPONSE
 				;;
 			relay)
 				local relay_html
 				relay_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
-				wpr "APKMirror validation: forcing fingerprint/Translate relay for HTML: $url"
+				pr "APKMirror validation: forcing fingerprint/Translate relay for HTML: $url"
 				if ! python3 scripts/apkmirror_http_fallback.py html "$url" "$relay_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" || [ ! -s "$relay_html" ]; then
 					rm -f "$relay_html"
 					return 1
@@ -594,7 +594,7 @@ apkmirror_req() {
 			cloakbrowser)
 				local browser_html
 				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
-				wpr "APKMirror validation: forcing CloakBrowser for HTML: $url"
+				pr "APKMirror validation: forcing CloakBrowser for HTML: $url"
 				if ! python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" || [ ! -s "$browser_html" ]; then rm -f "$browser_html"; return 1; fi
 				response=$(cat "$browser_html")
 				rm -f "$browser_html"

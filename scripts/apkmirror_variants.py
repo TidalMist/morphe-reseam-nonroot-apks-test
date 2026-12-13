@@ -6,6 +6,15 @@ from urllib.parse import urljoin
 
 BASE = "https://www.apkmirror.com"
 MINAPI_UNRANKED = 999999
+NON_STOCK_VARIANT_RE = re.compile(
+    r"(?<![a-z0-9])(?:extended|secondary|beta|alpha|lite)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def is_stock_variant(row_text: str, href: str) -> bool:
+    """Reject APKMirror variants that are not the stock stable app release."""
+    return NON_STOCK_VARIANT_RE.search(f"{row_text} {href}") is None
 
 
 class VariantParser(HTMLParser):
@@ -146,7 +155,7 @@ def main():
         if not re.search(r"\b" + requested_type + r"\b", row_text, re.IGNORECASE):
             continue
         href = (row["href"] or "").replace("&amp;", "&").strip()
-        if not href:
+        if not href or not is_stock_variant(row_text, href):
             continue
         cells = row["cells"]
         arch_text = cells[1] if len(cells) > 1 else row_text

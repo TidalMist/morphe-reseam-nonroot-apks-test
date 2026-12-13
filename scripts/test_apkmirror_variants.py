@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from apkmirror_variants import MINAPI_UNRANKED, arch_score, min_api_rank  # noqa: E402
+from apkmirror_variants import MINAPI_UNRANKED, arch_score, is_stock_variant, min_api_rank  # noqa: E402
 
 
 class APKMirrorVariantRankingTests(unittest.TestCase):
@@ -23,6 +23,15 @@ class APKMirrorVariantRankingTests(unittest.TestCase):
     def test_specific_arch_prefers_exact_over_multi_abi_and_universal(self) -> None:
         self.assertGreater(arch_score("arm64-v8a", "arm64-v8a"), arch_score("arm64-v8a + armeabi-v7a", "arm64-v8a"))
         self.assertGreater(arch_score("arm64-v8a + armeabi-v7a", "arm64-v8a"), arch_score("universal", "arm64-v8a"))
+
+    def test_non_stock_variants_are_excluded(self) -> None:
+        for marker in ("extended", "secondary", "beta", "alpha", "lite"):
+            with self.subTest(marker=marker):
+                self.assertFalse(
+                    is_stock_variant("YouTube 21.45.90", f"/apk/youtube-{marker}-21-45-90-release/")
+                )
+        self.assertTrue(is_stock_variant("YouTube 21.45.90", "/apk/youtube-21-45-90-release/"))
+        self.assertTrue(is_stock_variant("Satellite view", "/apk/youtube-21-45-90-release/"))
 
 
 if __name__ == "__main__":
