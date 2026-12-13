@@ -652,7 +652,6 @@ apkmirror_req() {
 						relay_html=""
 					fi
 				fi
-			[ -n "$response" ] || :
 			if [ -z "$response" ]; then
 				local browser_html
 				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
