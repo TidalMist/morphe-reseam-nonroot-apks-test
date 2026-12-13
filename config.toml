@@ -35,9 +35,7 @@ build-mode = "apk"
 included-patches = "'Change version code'"
 excluded-patches = ""
 remove-rv-integrations-checks = false
-pkg-name = "com.google.android.youtube"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
-uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 [YouTube-Morphe]
 enabled = false
 app-name = "youtube"
