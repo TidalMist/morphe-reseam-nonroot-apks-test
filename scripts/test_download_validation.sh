@@ -5,6 +5,17 @@ ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT_DIR"
 source utils.sh
 
+# Challenge detection must reject real interstitials without treating generic
+# captcha/challenge script references on ordinary pages as a Cloudflare block.
+if ! _apkmirror_is_challenge_html '<title>Just a moment...</title><div id="cf-chl-widget">'; then
+  echo "Cloudflare challenge page was not detected" >&2
+  exit 1
+fi
+if _apkmirror_is_challenge_html '<html><script src="/recaptcha/api.js"></script><script>window.challengePlatformTelemetry()</script><body>APKMirror app page</body></html>'; then
+  echo "A normal APKMirror page was incorrectly classified as a challenge" >&2
+  exit 1
+fi
+
 WORK=$(mktemp -d)
 TEMP_DIR="$WORK/cache"
 mkdir -p "$TEMP_DIR"
