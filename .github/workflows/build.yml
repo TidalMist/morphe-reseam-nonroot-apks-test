@@ -66,17 +66,18 @@ jobs:
           restore-keys: |
             build-downloads-v4-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Install Playwright Chromium fallback
+      - name: Install verified CloakBrowser fallback
         run: |
-          npm install --no-save --package-lock=false playwright@1.66.0
-          npx --no-install playwright install chromium
+          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1"
+          python -m playwright install-deps chromium
 
       - name: Validate shell syntax
         run: |
           for script in utils.sh build.sh lib/*.sh; do
             bash -n "$script"
           done
-          node --check scripts/apkmirror_browser_download.mjs
+          python -m py_compile scripts/apkmirror_cloak_download.py
+          python -c "from cloakbrowser import launch; from playwright.sync_api import TimeoutError; print('CloakBrowser and Playwright imports are ready')"
 
       - name: Update config
         if: ${{ inputs.from_ci }}
