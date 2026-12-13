@@ -6,6 +6,8 @@ on:
       - test/apkmirror-isolated-validation
     paths:
       - ".github/workflows/apkmirror-validation.yml"
+      - "scripts/apkmirror_cloak_download.py"
+      - "utils.sh"
 
   workflow_dispatch:
     inputs:
