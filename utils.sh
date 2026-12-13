@@ -1058,6 +1058,10 @@ dl_apkmirror() {
 		done
 		return 1
 	fi
+	if [ "${APKMIRROR_TEST_ARTIFACT_FORMAT:-auto}" = apkm ]; then
+		epr "Forced APKM validation requires an APKMirror variants table; refusing the standalone APK fallback."
+		return 1
+	fi
 	# A direct download page is accepted only when it explicitly exposes
 	# the base-APK button; a generic a.btn is not enough to identify an APK.
 	local download_referer candidate_page direct_button
