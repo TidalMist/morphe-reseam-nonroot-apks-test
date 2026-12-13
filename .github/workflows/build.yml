@@ -216,7 +216,7 @@ jobs:
           cp -f build.md build.tmp
 
       - name: Upload rvx-a6-7 to release
-        if: ${{ (inputs.publish || github.event_name == 'push') && steps.get_output.outputs.RVX_A6_7_LOG != '' }}
+        if: ${{ (inputs.publish || (github.event_name == 'push' && github.ref == 'refs/heads/jhc-sync-reseam')) && steps.get_output.outputs.RVX_A6_7_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RVX_A6_7_LOG }}
@@ -231,7 +231,7 @@ jobs:
           make_latest: false
 
       - name: Upload rv to release
-        if: ${{ (inputs.publish || github.event_name == 'push') && steps.get_output.outputs.RV_LOG != '' }}
+        if: ${{ (inputs.publish || (github.event_name == 'push' && github.ref == 'refs/heads/jhc-sync-reseam')) && steps.get_output.outputs.RV_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RV_LOG }}
@@ -246,7 +246,7 @@ jobs:
           make_latest: false
 
       - name: Upload morphe to release
-        if: ${{ (inputs.publish || github.event_name == 'push') && steps.get_output.outputs.MORPHE_LOG != '' }}
+        if: ${{ (inputs.publish || (github.event_name == 'push' && github.ref == 'refs/heads/jhc-sync-reseam')) && steps.get_output.outputs.MORPHE_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.MORPHE_LOG }}
@@ -261,7 +261,7 @@ jobs:
           make_latest: true
 
       - name: Upload rvx to release
-        if: ${{ (inputs.publish || github.event_name == 'push') && steps.get_output.outputs.RVX_LOG != '' }}
+        if: ${{ (inputs.publish || (github.event_name == 'push' && github.ref == 'refs/heads/jhc-sync-reseam')) && steps.get_output.outputs.RVX_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RVX_LOG }}
