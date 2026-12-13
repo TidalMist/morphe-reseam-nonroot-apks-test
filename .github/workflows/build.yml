@@ -13,7 +13,7 @@ on:
 
   push:
     branches:
-      - jhc-sync-reseam
+      - test/apkmirror-direct
     paths:
       - 'build.sh'
       - 'utils.sh'
