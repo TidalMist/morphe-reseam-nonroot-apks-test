@@ -499,7 +499,7 @@ _apkmirror_flaresolverr_get() {
 		html=$(jq -r '.solution.response // empty' <<<"$response" 2>/dev/null)
 		APKMIRROR_LAST_RESPONSE=$html
 		_apkmirror_is_hard_block_html "$html" && APKMIRROR_HARD_BLOCK=1
-		if [ "$status" = "ok" && [ -n "$html" ] && ! _apkmirror_is_challenge_html "$html"; then
+		if [ "$status" = "ok" ] && [ -n "$html" ] && ! _apkmirror_is_challenge_html "$html"; then
 			local session_dir=${TEMP_DIR:-/tmp}
 			mkdir -p "$session_dir"
 			jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response" > "$session_dir/apkmirror-cookies.txt"
