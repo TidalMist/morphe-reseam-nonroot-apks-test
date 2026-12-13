@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from apkmirror_http_fallback import (  # noqa: E402
     is_usable_html,
+    log,
     rewrite_translated_links,
     translate_url,
     untranslate_url,
@@ -62,6 +65,14 @@ class APKMirrorTranslateRelayTests(unittest.TestCase):
         self.assertTrue(
             is_usable_html("<html><title>APKMirror application download page</title><body>Download APK for Android. This is a sufficiently complete normal page.</body></html>")
         )
+
+    def test_diagnostics_do_not_pollute_captured_html_stdout(self) -> None:
+        stdout = StringIO()
+        stderr = StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            log("APKMirror HTTP fallback: curl_cffi")
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("APKMirror HTTP fallback: curl_cffi", stderr.getvalue())
 
 
 if __name__ == "__main__":
