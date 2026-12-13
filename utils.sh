@@ -473,34 +473,45 @@ req() {
 # APKMirror may challenge GitHub-hosted runners. Use FlareSolverr only after a
 # normal request fails; keep the rest of the download pipeline unchanged.
 
+# Return success only for a real page, not a non-empty Cloudflare challenge.
+# Avoid broad terms such as "captcha" and "challenge-platform": APKMirror pages
+# can legitimately include those strings in scripts and passive telemetry.
+_apkmirror_is_challenge_html() {
+	LC_ALL=C grep -Eiq 'attention required|cf-chl-|cf-turnstile|checking if the site connection is secure|checking your browser|just a moment\.\.\.|enable javascript and cookies to continue|/cdn-cgi/challenge-platform/' <<<"$1"
+}
+
 _apkmirror_flaresolverr_get() {
-	local url=$1 endpoint response status html cookies user_agent
+	local url=$1 endpoint response status html cookies user_agent attempt
 	endpoint=${APKMIRROR_FLARESOLVERR_URL:-http://127.0.0.1:8191/v1}
 	command -v jq >/dev/null 2>&1 || {
 		wpr "jq is required for the APKMirror Cloudflare fallback."
 		return 1
 	}
-	response=$(curl --connect-timeout 5 --max-time 90 -fsS -X POST "$endpoint" \
-		-H "Content-Type: application/json" \
-		--data "$(jq -nc --arg url "$url" '{cmd:"request.get",url:$url,maxTimeout:60000}')" 2>/dev/null) || {
-		wpr "FlareSolverr request failed for: $url"
-		return 1
-	}
-	status=$(jq -r '.status // empty' <<<"$response")
-	if [ "$status" != "ok" ]; then
-		wpr "FlareSolverr could not solve APKMirror request (status: ${status:-unknown})."
-		return 1
-	fi
-	html=$(jq -r '.solution.response // empty' <<<"$response")
-	if [ -z "$html" ]; then
-		wpr "FlareSolverr returned an empty response for: $url"
-		return 1
-	fi
-	local session_dir=${TEMP_DIR:-/tmp}
-	mkdir -p "$session_dir"
-	jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response" > "$session_dir/apkmirror-cookies.txt"
-	jq -r '.solution.userAgent // empty' <<<"$response" > "$session_dir/apkmirror-user-agent.txt"
-	APKMIRROR_RESPONSE=$html
+	for attempt in 1 2 3; do
+		response=$(curl --connect-timeout 5 --max-time 90 -fsS -X POST "$endpoint" \
+			-H "Content-Type: application/json" \
+			--data "$(jq -nc --arg url "$url" '{cmd:"request.get",url:$url,maxTimeout:60000}')" 2>/dev/null) || response=""
+		status=$(jq -r '.status // empty' <<<"$response" 2>/dev/null)
+		html=$(jq -r '.solution.response // empty' <<<"$response" 2>/dev/null)
+		if [ "$status" = "ok" ] && [ -n "$html" ] && ! _apkmirror_is_challenge_html "$html"; then
+			local session_dir=${TEMP_DIR:-/tmp}
+			mkdir -p "$session_dir"
+			jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response" > "$session_dir/apkmirror-cookies.txt"
+			jq -r '.solution.userAgent // empty' <<<"$response" > "$session_dir/apkmirror-user-agent.txt"
+			APKMIRROR_RESPONSE=$html
+			pr "FlareSolverr returned a non-challenge APKMirror page (attempt $attempt/3)." >&2
+			return 0
+		fi
+		if [ "$status" != "ok" ]; then
+			wpr "FlareSolverr attempt $attempt/3 failed (status: ${status:-unknown})."
+		elif [ -z "$html" ]; then
+			wpr "FlareSolverr attempt $attempt/3 returned an empty response."
+		else
+			wpr "FlareSolverr attempt $attempt/3 returned a Cloudflare challenge page."
+		fi
+		[ "$attempt" -eq 3 ] || sleep 3
+	done
+	return 1
 }
 
 # CloudflareBypassForScraping is the second browser-based fallback.
@@ -520,7 +531,14 @@ _apkmirror_cloudflarebypass_get() {
 		wpr "CloudflareBypassForScraping could not fetch: $url"
 		return 1
 	}
-	[ -n "$html" ] || return 1
+	[ -n "$html" ] || {
+		wpr "CloudflareBypassForScraping returned an empty response for: $url"
+		return 1
+	}
+	if _apkmirror_is_challenge_html "$html"; then
+		wpr "CloudflareBypassForScraping returned a Cloudflare challenge page for: $url"
+		return 1
+	fi
 	cookie_response=$(curl --connect-timeout 5 --max-time 180 -fsSG \
 		--data-urlencode "url=$url" "$cookies_endpoint" 2>/dev/null) || cookie_response=""
 	cookies=$(jq -r '(.cookies // {}) | to_entries | map("\(.key)=\(.value)") | join("; ")' <<<"$cookie_response" 2>/dev/null)
@@ -544,6 +562,10 @@ apkmirror_req() {
 			-H "Cookie: $cookie_header" 2>/dev/null) || response=""
 	else
 		response=$(req "$url" - 2>/dev/null) || response=""
+	fi
+	if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then
+		wpr "Direct APKMirror request returned a Cloudflare challenge page: $url"
+		response=""
 	fi
 	if [ -z "$response" ]; then
 		wpr "Direct APKMirror request failed; trying FlareSolverr: $url"
