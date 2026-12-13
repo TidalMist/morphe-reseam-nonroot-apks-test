@@ -70,7 +70,7 @@ jobs:
           python -m py_compile scripts/apkmirror_cloak_download.py scripts/apkmirror_http_fallback.py
 
       - name: Start FlareSolverr
-        if: ${{ inputs.apkmirror_html_method == 'flaresolverr' || (github.event_name == 'push' && github.ref == 'refs/heads/integration/apkmirror-reseam-best-of') }}
+        if: ${{ inputs.apkmirror_html_method == 'flaresolverr' }}
         run: |
           docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2
           for attempt in {1..30}; do
@@ -81,7 +81,7 @@ jobs:
           exit 1
 
       - name: Start CloudflareBypassForScraping
-        if: ${{ inputs.apkmirror_html_method == 'cfb' }}
+        if: ${{ inputs.apkmirror_html_method == 'cfb' || (github.event_name == 'push' && github.ref == 'refs/heads/integration/apkmirror-reseam-best-of') }}
         continue-on-error: true
         run: |
           if ! docker run -d --name cloudflarebypass -p 127.0.0.1:8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest; then
@@ -135,5 +135,5 @@ jobs:
           APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
           APKMIRROR_CFB_URL: http://127.0.0.1:8000/html
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
-          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || (github.event_name == 'push' && 'flaresolverr') || 'cloakbrowser' }}
+          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || (github.event_name == 'push' && 'cfb') || 'cloakbrowser' }}
           APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'apkm' }}
