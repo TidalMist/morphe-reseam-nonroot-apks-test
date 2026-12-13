@@ -89,6 +89,7 @@ jobs:
           fi
 
       - name: Start FlareSolverr
+        if: ${{ github.ref != 'refs/heads/test/apkmirror-playwright' }}
         run: |
           docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2
           for attempt in {1..30}; do
@@ -101,6 +102,7 @@ jobs:
           exit 1
 
       - name: Start CloudflareBypassForScraping
+        if: ${{ github.ref != 'refs/heads/test/apkmirror-playwright' }}
         continue-on-error: true
         run: |
           if ! docker run -d --name cloudflarebypass -p 127.0.0.1:8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest; then
