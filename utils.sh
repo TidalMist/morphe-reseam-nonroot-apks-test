@@ -562,6 +562,43 @@ apkmirror_req() {
 	local session_dir=${TEMP_DIR:-/tmp}
 	APKMIRROR_LAST_RESPONSE=""
 	APKMIRROR_HARD_BLOCK=0
+	local test_method=${APKMIRROR_TEST_HTML_METHOD:-auto}
+	if [ "$test_method" != auto ]; then
+		case "$test_method" in
+			direct)
+				wpr "APKMirror validation: forcing Direct HTTP for HTML: $url"
+				response=$(req "$url" - 2>/dev/null) || response=""
+				if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then response=""; fi
+				;;
+			flaresolverr)
+				wpr "APKMirror validation: forcing FlareSolverr for HTML: $url"
+				_apkmirror_flaresolverr_get "$url" || return 1
+				response=$APKMIRROR_RESPONSE
+				;;
+			cfb)
+				wpr "APKMirror validation: forcing CloudflareBypassForScraping for HTML: $url"
+				_apkmirror_cloudflarebypass_get "$url" || return 1
+				response=$APKMIRROR_RESPONSE
+				;;
+			cloakbrowser)
+				local browser_html
+				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+				wpr "APKMirror validation: forcing CloakBrowser for HTML: $url"
+				if ! python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" || [ ! -s "$browser_html" ]; then rm -f "$browser_html"; return 1; fi
+				response=$(cat "$browser_html")
+				rm -f "$browser_html"
+				;;
+			*) epr "Invalid APKMIRROR_TEST_HTML_METHOD: $test_method"; return 2 ;;
+		esac
+		if [ -z "$response" ] || _apkmirror_is_challenge_html "$response"; then
+			epr "Forced APKMirror HTML method $test_method did not return a usable page: $url"
+			return 1
+		fi
+		if [ "$output" = "-" ]; then printf "%s\n" "$response"; return 0; fi
+		tmp=$(mktemp "$(dirname "$output")/tmp.$(basename "$output").XXXXXX") || return 1
+		printf "%s" "$response" > "$tmp" && mv -f "$tmp" "$output"
+		return $?
+	fi
 	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
 	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
 	if [ -n "$cookie_header" ]; then
@@ -959,7 +996,14 @@ dl_apkmirror() {
 		# Prefer a standalone APK. If it is not a verifiable signed APK, try the
 		# original split bundle before giving up; the caller still enforces sig.txt.
 		local type candidate_url download_referer candidate_resp candidate_page candidate_download
-		for type in APK BUNDLE; do
+		local -a artifact_types=(APK BUNDLE)
+		case "${APKMIRROR_TEST_ARTIFACT_FORMAT:-auto}" in
+			auto) ;;
+			apk) artifact_types=(APK) ;;
+			apkm) artifact_types=(BUNDLE) ;;
+			*) epr "Invalid APKMIRROR_TEST_ARTIFACT_FORMAT"; return 2 ;;
+		esac
+		for type in "${artifact_types[@]}"; do
 			candidate_url=$(apkmirror_search "$resp" "$dpi" "$arch" "$type") || {
 				wpr "APKMirror has no matching $type variant for arch='$arch' dpi='$dpi'; checking next format."
 				continue
@@ -1012,6 +1056,10 @@ dl_apkmirror() {
 				rm -f "$output" "${output}.apkm" "${output}.sha256"
 			fi
 		done
+		return 1
+	fi
+	if [ "${APKMIRROR_TEST_ARTIFACT_FORMAT:-auto}" = apkm ]; then
+		epr "Forced APKM validation requires an APKMirror variants table; refusing the standalone APK fallback."
 		return 1
 	fi
 	# A direct download page is accepted only when it explicitly exposes

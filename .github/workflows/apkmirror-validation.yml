@@ -1,0 +1,105 @@
+name: APKMirror isolated validation
+
+on:
+  push:
+    branches:
+      - test/apkmirror-isolated-validation
+    paths:
+      - ".github/workflows/apkmirror-validation.yml"
+      - "scripts/apkmirror_cloak_download.py"
+      - "utils.sh"
+
+  workflow_dispatch:
+    inputs:
+      apkmirror_html_method:
+        description: APKMirror HTML retrieval method
+        type: choice
+        required: true
+        default: cloakbrowser
+        options:
+          - direct
+          - flaresolverr
+          - cfb
+          - cloakbrowser
+      apkmirror_artifact_format:
+        description: APKMirror artifact format
+        type: choice
+        required: true
+        default: apkm
+        options:
+          - apk
+          - apkm
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apkmirror-isolated-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: "21"
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Install CloakBrowser fallback
+        run: |
+          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1"
+          python -m playwright install-deps chromium
+
+      - name: Validate scripts
+        run: |
+          for script in utils.sh build.sh lib/*.sh; do
+            bash -n "$script"
+          done
+          python -m py_compile scripts/apkmirror_cloak_download.py
+
+      - name: Start FlareSolverr
+        run: |
+          docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:8191/health >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker logs flaresolverr
+          exit 1
+
+      - name: Start CloudflareBypassForScraping
+        continue-on-error: true
+        run: |
+          if ! docker run -d --name cloudflarebypass -p 127.0.0.1:8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest; then
+            echo "::warning::Could not start CFB; its forced test will fail, but other methods remain available."
+            exit 0
+          fi
+          for attempt in {1..45}; do
+            if curl -sS --max-time 5 -o /dev/null http://127.0.0.1:8000/; then exit 0; fi
+            sleep 2
+          done
+          docker logs cloudflarebypass
+          echo "::warning::CFB did not become ready."
+
+      - name: Build with forced APKMirror method
+        run: |
+          if [ -f config.json ]; then
+            bash ./build.sh config.json
+          else
+            bash ./build.sh config.toml
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ""
+          APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
+          APKMIRROR_CFB_URL: http://127.0.0.1:8000/html
+          APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
+          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || 'cloakbrowser' }}
+          APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'apkm' }}
