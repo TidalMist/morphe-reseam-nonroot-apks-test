@@ -46,9 +46,15 @@ try {
   page.setDefaultNavigationTimeout(60000);
   console.log("APKMirror browser fallback: opening the final download URL.");
   const downloadPromise = page.waitForEvent("download", { timeout: 90000 });
-  await page.goto(url, { waitUntil: "domcontentloaded", referer });
-  const download = await downloadPromise;
-  if (download.failure()) throw new Error(`Browser download failed: ${download.failure()}`);
+  const navigationPromise = page.goto(url, { waitUntil: "domcontentloaded", referer })
+    .catch((error) => {
+      // Chromium commonly aborts the navigation once the response becomes a download.
+      if (!String(error?.message || error).includes("net::ERR_ABORTED")) throw error;
+      return null;
+    });
+  const [download] = await Promise.all([downloadPromise, navigationPromise]);
+  const failure = await download.failure();
+  if (failure) throw new Error(`Browser download failed: ${failure}`);
   await download.saveAs(output);
   const info = await stat(output);
   if (!info.isFile() || info.size === 0) throw new Error("Browser produced an empty download.");
