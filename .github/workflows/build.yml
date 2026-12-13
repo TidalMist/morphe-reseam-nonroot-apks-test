@@ -79,6 +79,7 @@ jobs:
             bash -n "$script"
           done
           node --check scripts/apkmirror_browser_download.mjs
+          python3 -m py_compile scripts/uptodown_api.py
 
       - name: Update config
         if: ${{ inputs.from_ci }}
