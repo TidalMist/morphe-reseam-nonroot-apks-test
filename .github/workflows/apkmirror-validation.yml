@@ -129,15 +129,5 @@ jobs:
           APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
           APKMIRROR_CFB_URL: http://127.0.0.1:8000/html
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
-          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || (github.event_name == 'push' && 'relay') || 'cloakbrowser' }}
+          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || (github.event_name == 'push' && 'cfb') || 'cloakbrowser' }}
           APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'apkm' }}
-
-      - name: Upload validated APK outputs
-        uses: actions/upload-artifact@v4
-        with:
-          name: apkmirror-anddea-${{ github.run_id }}
-          path: |
-            build/*.apk
-            build.md
-          if-no-files-found: error
-          retention-days: 7
