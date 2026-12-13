@@ -55,9 +55,10 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      # Reuse downloaded stock APKs, patch bundles, CLIs, Reseam assets and cmpr
-      # between runs. A unique key lets each successful run update the cache.
+      # TEMPORARILY DISABLED: force fresh downloads for APKMirror verification.
+      # Restore this cache step after the uncached build has been checked.
       - name: Restore build downloads cache
+        if: ${{ false }}
         uses: actions/cache@v6
         with:
           path: |
