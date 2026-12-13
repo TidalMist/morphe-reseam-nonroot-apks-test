@@ -477,7 +477,7 @@ req() {
 # Avoid broad terms such as "captcha" and "challenge-platform": APKMirror pages
 # can legitimately include those strings in scripts and passive telemetry.
 _apkmirror_is_challenge_html() {
-	LC_ALL=C grep -Eiq 'attention required|cf-chl-|cf-turnstile|checking if the site connection is secure|checking your browser|just a moment\.\.\.|enable javascript and cookies to continue|/cdn-cgi/challenge-platform/|you are unable to access|sorry, you have been blocked|website owner to let them know' <<<"$1"
+	LC_ALL=C grep -Eiq 'attention required|cf-chl-|cf-turnstile|checking if the site connection is secure|checking your browser|just a moment\.\.\.|enable javascript and cookies to continue|you are unable to access|sorry, you have been blocked|website owner to let them know' <<<"$1"
 }
 
 _apkmirror_is_hard_block_html() {
@@ -494,7 +494,7 @@ _apkmirror_flaresolverr_get() {
 	for attempt in 1 2 3; do
 		response=$(curl --connect-timeout 5 --max-time 90 -fsS -X POST "$endpoint" \
 			-H "Content-Type: application/json" \
-			--data "$(jq -nc --arg url "$url" '{cmd:"request.get",url:$url,maxTimeout:60000}')" 2>/dev/null) || response=""
+			--data "$(jq -nc --arg url "$url" '{cmd:"request.get",url:$url,maxTimeout:15000}')" 2>/dev/null) || response=""
 		status=$(jq -r '.status // empty' <<<"$response" 2>/dev/null)
 		html=$(jq -r '.solution.response // empty' <<<"$response" 2>/dev/null)
 		APKMIRROR_LAST_RESPONSE=$html
@@ -515,7 +515,7 @@ _apkmirror_flaresolverr_get() {
 		else
 			wpr "FlareSolverr attempt $attempt/3 returned a Cloudflare challenge page."
 		fi
-		[ "$attempt" -eq 3 ] || sleep 3
+		[ "$attempt" -eq 3 ] || sleep 5
 	done
 	return 1
 }
