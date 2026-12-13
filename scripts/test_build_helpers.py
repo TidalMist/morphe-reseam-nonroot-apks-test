@@ -96,6 +96,37 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
 '''
         return subprocess.run([BASH, "-lc", command], env=self.env, text=True, capture_output=True)
 
+    def test_stock_package_logging_covers_downloaded_apk_and_cached_apkm(self) -> None:
+        standalone = self.temp_dir / "standalone.apk"
+        with zipfile.ZipFile(standalone, "w") as apk:
+            apk.writestr("AndroidManifest.xml", b"manifest")
+        bundle = self.temp_dir / "cached.apkm"
+        with zipfile.ZipFile(bundle, "w") as apkm:
+            for name in ("base.apk", "split_config.en.apk"):
+                component = self.root / name
+                with zipfile.ZipFile(component, "w") as apk:
+                    apk.writestr("AndroidManifest.xml", b"manifest")
+                apkm.write(component, name)
+
+        result = self._utils_bash(
+            f"""APKSIGNER=fake-apksigner
+            java() {{ printf '%s\\n' 'Signer #1 certificate SHA-256 digest: {'a' * 64}'; }}
+            _log_stock_package "{standalone}" downloaded apkmirror
+            _log_stock_package "{self.temp_dir / 'cached.apk'}" cached unknown
+            """
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Stock package verified: standalone APK (downloaded from apkmirror)", result.stdout)
+        self.assertIn("Stock package verified: APKM split bundle (cached; original download source unknown)", result.stdout)
+        self.assertIn("APK components=2", result.stdout)
+        self.assertIn("signature=verified", result.stdout)
+
+        utils = (ROOT / "utils.sh").read_text(encoding="utf-8")
+        reseam = utils.split("build_reseam() {", 1)[1].split("build_rv() {", 1)[0]
+        legacy = utils.split("build_rv() {", 1)[1]
+        self.assertIn('_log_stock_package "$stock_apk" "$stock_source_origin" "$stock_source_name"', reseam)
+        self.assertIn('_log_stock_package "$stock_apk" "$stock_source_origin" "$stock_source_name"', legacy)
+
     def test_prebuilts_resolve_current_release_instead_of_stale_cache(self) -> None:
         result = self._utils_bash(
             """mkdir -p "$TEMP_DIR/morpheapp-rv"
