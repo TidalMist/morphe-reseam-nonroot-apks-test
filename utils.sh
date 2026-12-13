@@ -573,6 +573,13 @@ apkmirror_req() {
 	else
 		response=$(req "$url" - 2>/dev/null) || response=""
 	fi
+	case "${GITHUB_REF_NAME:-}" in
+		test/apkmirror-direct) APKMIRROR_TEST_METHOD=direct ;;
+		test/apkmirror-flaresolverr) APKMIRROR_TEST_METHOD=flaresolverr ;;
+		test/apkmirror-cfb) APKMIRROR_TEST_METHOD=cfb ;;
+		test/apkmirror-playwright) APKMIRROR_TEST_METHOD=playwright ;;
+		*) APKMIRROR_TEST_METHOD=all ;;
+	esac
 	if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then
 		APKMIRROR_LAST_RESPONSE=$response
 		_apkmirror_is_hard_block_html "$response" && APKMIRROR_HARD_BLOCK=1
@@ -580,39 +587,67 @@ apkmirror_req() {
 		response=""
 	fi
 	if [ -z "$response" ]; then
-		wpr "Direct APKMirror request failed; trying FlareSolverr: $url"
-		if _apkmirror_flaresolverr_get "$url"; then
-			response=$APKMIRROR_RESPONSE
-		else
-			wpr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
-			if _apkmirror_cloudflarebypass_get "$url"; then
+		case "$APKMIRROR_TEST_METHOD" in
+			direct)
+				epr "Direct-only APKMirror test failed; no fallback is permitted: $url"
+				return 1
+				;;
+			flaresolverr)
+				wpr "Direct request failed; testing FlareSolverr only: $url"
+				_apkmirror_flaresolverr_get "$url" || return 1
 				response=$APKMIRROR_RESPONSE
-			else
-				if [ "$APKMIRROR_HARD_BLOCK" = 1 ] || _apkmirror_is_hard_block_html "$APKMIRROR_LAST_RESPONSE"; then
-					wpr "APKMirror explicitly blocked this runner; skipping the browser retry and moving to the next source."
-					return 1
-				fi
+				;;
+			cfb)
+				wpr "Direct request failed; testing CloudflareBypassForScraping only: $url"
+				_apkmirror_cloudflarebypass_get "$url" || return 1
+				response=$APKMIRROR_RESPONSE
+				;;
+			playwright)
 				local browser_html
 				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
-				if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
-					wpr "HTTP HTML methods failed; trying the Playwright browser page fallback: $url"
-					if node scripts/apkmirror_browser_download.mjs html "$url" "$browser_html" \
-						"$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
-						[ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
-						response=$(cat "$browser_html")
-						pr "Playwright returned a non-challenge APKMirror HTML page." >&2
-					else
-						rm -f "$browser_html"
-						epr "All APKMirror HTML methods failed for: $url"
-						return 1
-					fi
+				if ! command -v node >/dev/null 2>&1 || [ ! -f "scripts/apkmirror_browser_download.mjs" ] ||
+					! node scripts/apkmirror_browser_download.mjs html "$url" "$browser_html" \
+						"$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" ||
+					[ ! -s "$browser_html" ] || _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
 					rm -f "$browser_html"
-				else
-					epr "All APKMirror HTML methods failed for: $url"
+					epr "Playwright-only APKMirror page test failed: $url"
 					return 1
 				fi
-			fi
-		fi
+				response=$(cat "$browser_html")
+				rm -f "$browser_html"
+				pr "Playwright-only APKMirror page test succeeded." >&2
+				;;
+			*)
+				wpr "Direct APKMirror request failed; trying FlareSolverr: $url"
+				if _apkmirror_flaresolverr_get "$url"; then
+					response=$APKMIRROR_RESPONSE
+				else
+					wpr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
+					if _apkmirror_cloudflarebypass_get "$url"; then
+						response=$APKMIRROR_RESPONSE
+					else
+						if [ "$APKMIRROR_HARD_BLOCK" = 1 ] || _apkmirror_is_hard_block_html "$APKMIRROR_LAST_RESPONSE"; then
+							wpr "APKMirror explicitly blocked this runner; skipping the browser retry and moving to the next source."
+							return 1
+						fi
+						local browser_html
+						browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+						if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ] &&
+							node scripts/apkmirror_browser_download.mjs html "$url" "$browser_html" \
+							"$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
+							[ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
+							response=$(cat "$browser_html")
+							pr "Playwright returned a non-challenge APKMirror HTML page." >&2
+						else
+							rm -f "$browser_html"
+							epr "All APKMirror HTML methods failed for: $url"
+							return 1
+						fi
+						rm -f "$browser_html"
+					fi
+				fi
+				;;
+		esac
 	fi
 	if [ "$output" = "-" ]; then
 		printf '%s\n' "$response"
@@ -657,7 +692,7 @@ apkmirror_download() {
 		done
 		browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
 		rm -f "$browser_tmp"
-		if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
+		if [ "${GITHUB_REF_NAME:-}" = "test/apkmirror-playwright" ] && command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
 			wpr "HTTP APKMirror download failed; trying the Playwright browser fallback."
 			if node scripts/apkmirror_browser_download.mjs download "$url" "$referer" "$browser_tmp" \
 				"$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
