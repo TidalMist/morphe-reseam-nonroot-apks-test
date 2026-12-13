@@ -1,0 +1,39 @@
+name: APKMirror isolated validation
+
+on:
+  push:
+    branches:
+      - test/apkmirror-isolated-validation
+    paths:
+      - ".github/workflows/apkmirror-validation.yml"
+
+  workflow_dispatch:
+    inputs:
+      apkmirror_html_method:
+        description: APKMirror HTML retrieval method
+        type: choice
+        required: true
+        default: flaresolverr
+        options:
+          - direct
+          - flaresolverr
+          - cfb
+          - cloakbrowser
+      apkmirror_artifact_format:
+        description: APKMirror artifact format
+        type: choice
+        required: true
+        default: apkm
+        options:
+          - apk
+          - apkm
+
+jobs:
+  isolated-validation:
+    uses: ./.github/workflows/build.yml
+    with:
+      from_ci: false
+      publish: false
+      apkmirror_html_method: ${{ inputs.apkmirror_html_method || 'flaresolverr' }}
+      apkmirror_artifact_format: ${{ inputs.apkmirror_artifact_format || 'apkm' }}
+    secrets: inherit
