@@ -1289,8 +1289,7 @@ _check_stock_source_signature() {
 	_write_download_digest "$stock_apk"
 }
 
-# Log the original APKMirror artifact (not the patched or merged build output).
-# APKM provenance is based on the original bundle and its signed base.apk.
+# Log the original stock artifact (not the patched build output).
 # Log the original stock artifact after its signature has been validated.
 # Cached files have no reliable source provenance, so never attribute them to a host.
 _log_stock_package() {
