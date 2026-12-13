@@ -573,11 +573,28 @@ apkmirror_req() {
 			response=$APKMIRROR_RESPONSE
 		else
 			wpr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
-			if ! _apkmirror_cloudflarebypass_get "$url"; then
-				epr "All APKMirror request methods failed for: $url"
-				return 1
+			if _apkmirror_cloudflarebypass_get "$url"; then
+				response=$APKMIRROR_RESPONSE
+			else
+				local browser_html="${session_dir}/apkmirror-page-$.html"
+				if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
+					wpr "HTTP HTML methods failed; trying the Playwright browser page fallback: $url"
+					if node scripts/apkmirror_browser_download.mjs html "$url" "$browser_html" \
+						"$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
+						[ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
+						response=$(cat "$browser_html")
+						pr "Playwright returned a non-challenge APKMirror HTML page." >&2
+					else
+						rm -f "$browser_html"
+						epr "All APKMirror HTML methods failed for: $url"
+						return 1
+					fi
+					rm -f "$browser_html"
+				else
+					epr "All APKMirror HTML methods failed for: $url"
+					return 1
+				fi
 			fi
-			response=$APKMIRROR_RESPONSE
 		fi
 	fi
 	if [ "$output" = "-" ]; then
@@ -625,7 +642,7 @@ apkmirror_download() {
 		rm -f "$browser_tmp"
 		if command -v node >/dev/null 2>&1 && [ -f "scripts/apkmirror_browser_download.mjs" ]; then
 			wpr "HTTP APKMirror download failed; trying the Playwright browser fallback."
-			if node scripts/apkmirror_browser_download.mjs "$url" "$referer" "$browser_tmp" \
+			if node scripts/apkmirror_browser_download.mjs download "$url" "$referer" "$browser_tmp" \
 				"$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
 				_validate_download_file "$browser_tmp" "$output"; then
 				mv -f "$browser_tmp" "$output" || exit 1
