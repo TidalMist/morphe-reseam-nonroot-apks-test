@@ -173,6 +173,10 @@ def fetch_html(url: str, output: str, cookie_path: str = "", agent_path: str = "
         except Exception as error:
             failures.append(str(error))
             print(f"APKMirror HTTP fallback: {error}", file=sys.stderr, flush=True)
+    # Translate relay does not establish an APKMirror browser session. Clear
+    # cookies from any earlier solver so a later binary request cannot reuse
+    # stale Cloudflare state with a mismatched user-agent.
+    write_session([], USER_AGENT, cookie_path, agent_path)
     source = fetch_with_translate(url)
     if not is_usable_html(source):
         raise RuntimeError("Translate relay did not produce a usable APKMirror page")
