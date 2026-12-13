@@ -34,6 +34,11 @@ on:
         required: true
         default: true
 
+# Prevent concurrent builds from racing while uploading the same release assets.
+concurrency:
+  group: build-modules-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   run:
     permissions: write-all
