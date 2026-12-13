@@ -13,8 +13,8 @@ import sys
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -180,18 +180,38 @@ def fetch_html(url: str, output: str, cookie_path: str = "", agent_path: str = "
     Path(output).write_text(source, encoding="utf-8")
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
 def resolve_download(url: str) -> str:
     if not url.startswith("https://www.apkmirror.com/") and not url.startswith("https://apkmirror.com/"):
         raise ValueError("Only APKMirror download URLs may be resolved")
     relay = translate_url(url)
     request = Request(relay, headers={"User-Agent": USER_AGENT, "Referer": "https://www.apkmirror.com/"})
     final_url = ""
+    body = ""
     try:
-        with urlopen(request, timeout=90) as response:
-            final_url = response.geturl()
-            body = response.read(2_000_000).decode(
-                response.headers.get_content_charset() or "utf-8", errors="replace"
-            )
+        # Stop at the redirect instead of following it and accidentally reading
+        # megabytes of the APKM before we have extracted the signed CDN URL.
+        opener = build_opener(_NoRedirect())
+        try:
+            response = opener.open(request, timeout=90)
+        except HTTPError as redirect:
+            if redirect.code not in (301, 302, 303, 307, 308):
+                raise
+            location = redirect.headers.get("Location")
+            if not location:
+                raise RuntimeError("Translate relay redirect did not include a Location header")
+            final_url = urljoin(relay, location)
+            body = redirect.read(1_000_000).decode("utf-8", errors="replace")
+        else:
+            with response:
+                final_url = response.geturl()
+                body = response.read(1_000_000).decode(
+                    response.headers.get_content_charset() or "utf-8", errors="replace"
+                )
     except (HTTPError, URLError, TimeoutError, OSError) as error:
         raise RuntimeError(f"Translate redirect resolution failed: {error}") from error
     original = untranslate_url(final_url) or final_url
