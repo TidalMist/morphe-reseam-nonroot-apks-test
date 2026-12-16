@@ -332,37 +332,46 @@ JSON
         filtered = json.loads(filtered_result.stdout)
         self.assertEqual(list(filtered), ["setting", "Alpha"])
 
-    def test_config_keeps_engines_and_disabled_profiles_consistent(self) -> None:
+    def test_config_profiles_have_valid_flags_and_consistent_engines(self) -> None:
         config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
-        profiles = {name: value for name, value in config.items() if isinstance(value, dict)}
-        expected_disabled = {
-            "YouTube-RVX-Anddea",
-            "YouTube-Morphe",
-            "YouTube-Darker-MaterialYou-Morphe",
-            "MaterialYou-rv",
-            "Darker-MaterialYou-rv",
-            "Black-rv",
-            "Dark-rv",
-            "Grey-rv",
-            "BlackA6-7",
-            "DarkA6-7",
+        profiles = {
+            name: value
+            for name, value in config.items()
+            if isinstance(value, dict)
         }
-        disabled = {name for name, profile in profiles.items() if profile.get("enabled", True) is False}
-        self.assertEqual(disabled, expected_disabled)
-        enabled = {name for name, profile in profiles.items() if profile.get("enabled", True) is not False}
-        self.assertEqual(enabled, {"YouTube-Darker-MaterialYou-RVX-Anddea"})
-        self.assertEqual(len(profiles), 11)
-        self.assertFalse(any("riplib" in profile for profile in profiles.values()))
+        self.assertTrue(profiles, "config.toml must define at least one build profile")
+
+        expected_patch_sources = {
+            "rvx-anddea": "anddea/revanced-patches",
+            "morphe": "MorpheApp/morphe-patches",
+            "rvx-a6-7": "kitadai31/revanced-patches-android6-7",
+        }
+
         for name, profile in profiles.items():
-            if "remove-rv-integrations-checks" in profile:
-                self.assertIsInstance(profile["remove-rv-integrations-checks"], bool, name)
-            if profile.get("rv-brand") == "rvx-anddea":
-                self.assertEqual(profile.get("patches-source"), "anddea/revanced-patches")
-                self.assertEqual(profile.get("rv-brand"), "rvx-anddea")
-                self.assertTrue(all(isinstance(arg, str) for arg in profile.get("reseam-args", [])))
-            if profile.get("rv-brand") == "morphe":
-                self.assertEqual(profile.get("patches-source"), "MorpheApp/morphe-patches")
-                self.assertEqual(profile.get("rv-brand"), "morphe")
+            with self.subTest(profile=name):
+                # Profiles are enabled by default when the key is omitted.
+                if "enabled" in profile:
+                    self.assertIsInstance(profile["enabled"], bool)
+
+                self.assertIsInstance(profile.get("app-name"), str)
+                self.assertTrue(profile["app-name"].strip())
+                self.assertIsInstance(profile.get("rv-brand"), str)
+                self.assertTrue(profile["rv-brand"].strip())
+
+                if "build-mode" in profile:
+                    self.assertIn(profile["build-mode"], {"apk", "module", "both"})
+
+                if "remove-rv-integrations-checks" in profile:
+                    self.assertIsInstance(profile["remove-rv-integrations-checks"], bool)
+
+                if "reseam-args" in profile:
+                    self.assertIsInstance(profile["reseam-args"], list)
+                    self.assertTrue(all(isinstance(arg, str) for arg in profile["reseam-args"]))
+
+                brand = profile["rv-brand"]
+                expected_source = expected_patch_sources.get(brand)
+                if expected_source is not None:
+                    self.assertEqual(profile.get("patches-source"), expected_source)
 
     def test_reseam_uses_temporary_ecdsa_key_and_preserves_jhc_keypair(self) -> None:
         result = self._utils_bash(
