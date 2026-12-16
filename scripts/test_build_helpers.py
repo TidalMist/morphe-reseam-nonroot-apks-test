@@ -390,6 +390,23 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_patch_release_json_accepts_tags_with_or_without_v_prefix(self) -> None:
+        result = self._bash(
+            """calls="$TEMP_DIR/release-calls"
+            gh_req() {
+                printf '%s\\n' "$1" >> "$calls"
+                case "$1" in
+                    */tags/v1.2.3) return 1;;
+                    */tags/1.2.3) echo '{"tag_name":"1.2.3","assets":[]}';;
+                    *) return 1;;
+                esac
+            }
+            release=$(patch_release_json "owner/repo" "1.2.3")
+            [[ "$(jq -r '.tag_name' <<<"$release")" == 1.2.3 ]]
+            [[ "$(cat "$calls")" == "$(printf '%s\\n' 'https://api.github.com/repos/owner/repo/releases/tags/v1.2.3' 'https://api.github.com/repos/owner/repo/releases/tags/1.2.3')" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_patch_format_detects_reseam_assets(self) -> None:
         result = self._bash(
             """gh_req() { echo '{"assets":[{"name":"patches-1.reseam"},{"name":"patches-2.reseam"},{"name":"patches.json"}]}'; }
@@ -446,7 +463,7 @@ JSON
                 case "$1" in
                     */Reseam/reseam/releases/latest)
                         echo '{{"tag_name":"v1.5.0","assets":[{{"name":"reseam-linux-x64","browser_download_url":"https://download/cli-latest"}}]}}';;
-                    */Reseam/reseam/releases/tags/1.4.1)
+                    */Reseam/reseam/releases/tags/v1.4.1)
                         echo '{{"tag_name":"v1.4.1","assets":[{{"name":"reseam-linux-x64","browser_download_url":"https://download/cli-engine"}}]}}';;
                     */anddea/revanced-patches/releases/latest)
                         echo '{{"tag_name":"v5.0.0-dev.2","assets":[{{"name":"rvx-patches.reseam","browser_download_url":"https://download/bundle"}},{{"name":"patches.json","browser_download_url":"https://download/index"}}]}}';;
