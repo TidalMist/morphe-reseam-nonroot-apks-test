@@ -338,6 +338,7 @@ JSON
         expected_disabled = {
             "YouTube-RVX-Anddea",
             "YouTube-Morphe",
+            "YouTube-Darker-MaterialYou-Morphe",
             "MaterialYou-rv",
             "Darker-MaterialYou-rv",
             "Black-rv",
@@ -348,6 +349,8 @@ JSON
         }
         disabled = {name for name, profile in profiles.items() if profile.get("enabled", True) is False}
         self.assertEqual(disabled, expected_disabled)
+        enabled = {name for name, profile in profiles.items() if profile.get("enabled", True) is not False}
+        self.assertEqual(enabled, {"YouTube-Darker-MaterialYou-RVX-Anddea"})
         self.assertEqual(len(profiles), 11)
         self.assertFalse(any("riplib" in profile for profile in profiles.values()))
         for name, profile in profiles.items():
