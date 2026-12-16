@@ -9,15 +9,15 @@ reseam_release_json() {
 # 1.x bundles share major line 1; 0.x bundles must share major and minor.
 reseam_engine_line() {
 	local version=${1#v} major minor
-	if [[ ! "$version" =~ ^([0-9]+)\\.([0-9]+)\\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+	if [[ ! "$version" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
 		return 1
 	fi
 	major=${BASH_REMATCH[1]}
 	minor=${BASH_REMATCH[2]}
 	if (( 10#$major == 0 )); then
-		printf '%s.%s\\n' "$major" "$minor"
+		printf '%s.%s\n' "$major" "$minor"
 	else
-		printf '%s\\n' "$major"
+		printf '%s\n' "$major"
 	fi
 }
 
@@ -175,7 +175,7 @@ get_reseam_prebuilts() {
 							pr "Selected Reseam CLI $cli_tag for compatible bundle engine line $resolved_engine_line (bundle $resolved_engine)." >&2
 							;;
 						*)
-							epr "Configured Reseam CLI '$cli_tag' does not match bundle engine '$resolved_engine'. Set reseam-cli-version to '$resolved_engine' or use latest/dev for automatic engine matching."
+							epr "Configured Reseam CLI '$cli_tag' is incompatible with bundle Engine line '$resolved_engine_line' (bundle Engine '$resolved_engine'). Set reseam-cli-version to a compatible 1.x release or use latest/dev for automatic engine matching."
 							rm -f "$meta_tmp"
 							return 1
 							;;
@@ -358,7 +358,7 @@ reseam_supported_version() {
 			| .compatibility.packages[]?
 			| select(.package == $pkg)
 			| .versions[]?
-			| select(test("^[0-9]+(\\.[0-9]+){2,3}$"))
+			| select(test("^[0-9]+(\.[0-9]+){2,3}$"))
 		' "$index_file")
 	done < <(jq -r '.bundles[] | [.index_file,.tag] | @tsv' "$metadata_file" | awk -F'\t' '!seen[$1 FS $2]++')
 	if [ "${#versions[@]}" -eq 0 ]; then
