@@ -392,7 +392,8 @@ JSON
 
     def test_patch_release_json_resolves_both_tag_prefix_forms_and_dev(self) -> None:
         result = self._bash(
-            """gh_req() {
+            """get_highest_ver() { sort -s -t- -k1,1Vr | head -1; }
+            gh_req() {
                 case "$1" in
                     */tags/v1.2.3) echo '{"tag_name":"v1.2.3","assets":[]}';;
                     */tags/1.2.3) echo '{"tag_name":"1.2.3","assets":[]}';;
