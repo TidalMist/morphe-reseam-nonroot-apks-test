@@ -483,6 +483,20 @@ JSON
         )
         self.assertNotEqual(result.returncode, 0)
 
+    def test_reseam_engine_line_matches_official_compatibility_rules(self) -> None:
+        result = self._bash(
+            """[[ "$(reseam_engine_line 1.4.1)" == 1 ]]
+            [[ "$(reseam_engine_line v1.6.0)" == 1 ]]
+            [[ "$(reseam_engine_line 1.7.0)" == 1 ]]
+            [[ "$(reseam_engine_line 2.0.0)" == 2 ]]
+            [[ "$(reseam_engine_line 0.4.1)" == 0.4 ]]
+            [[ "$(reseam_engine_line 0.4.9)" == 0.4 ]]
+            [[ "$(reseam_engine_line 0.5.0)" == 0.5 ]]
+            ! reseam_engine_line 1.6
+            ! reseam_engine_line invalid"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_reseam_latest_cli_is_matched_to_bundle_engine(self) -> None:
         bundle = self.root / "engine-matched.reseam"
         with zipfile.ZipFile(bundle, "w") as archive:
