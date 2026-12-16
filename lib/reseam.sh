@@ -358,7 +358,7 @@ reseam_supported_version() {
 			| .compatibility.packages[]?
 			| select(.package == $pkg)
 			| .versions[]?
-			| select(test("^[0-9]+(\.[0-9]+){2,3}$"))
+			| select(test("^[0-9]+(\\.[0-9]+){2,3}$"))
 		' "$index_file")
 	done < <(jq -r '.bundles[] | [.index_file,.tag] | @tsv' "$metadata_file" | awk -F'\t' '!seen[$1 FS $2]++')
 	if [ "${#versions[@]}" -eq 0 ]; then
