@@ -390,22 +390,54 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_patch_release_json_accepts_tags_with_or_without_v_prefix(self) -> None:
+    def test_patch_release_json_resolves_both_tag_prefix_forms_and_dev(self) -> None:
         result = self._bash(
-            """calls="$TEMP_DIR/release-calls"
-            gh_req() {
-                printf '%s\\n' "$1" >> "$calls"
+            """gh_req() {
                 case "$1" in
-                    */tags/v1.2.3) return 1;;
+                    */tags/v1.2.3) echo '{"tag_name":"v1.2.3","assets":[]}';;
                     */tags/1.2.3) echo '{"tag_name":"1.2.3","assets":[]}';;
+                    */tags/v2.0.0) echo '{"tag_name":"v2.0.0","assets":[]}';;
+                    */releases) echo '[{"tag_name":"v2.0.0"},{"tag_name":"v1.9.9"},{"tag_name":"v1.10.0"}]';;
                     *) return 1;;
                 esac
             }
-            release=$(patch_release_json "owner/repo" "1.2.3")
-            [[ "$(jq -r '.tag_name' <<<"$release")" == 1.2.3 ]]
-            [[ "$(cat "$calls")" == "$(printf '%s\\n' 'https://api.github.com/repos/owner/repo/releases/tags/v1.2.3' 'https://api.github.com/repos/owner/repo/releases/tags/1.2.3')" ]]"""
+            for configured in 1.2.3 v1.2.3; do
+                release=$(patch_release_json owner/repo "$configured") || exit 1
+                [[ "$(jq -r '.tag_name' <<<"$release")" == v1.2.3 ]] || exit 2
+            done
+            release=$(patch_release_json owner/repo 2.0.0) || exit 3
+            [[ "$(jq -r '.tag_name' <<<"$release")" == v2.0.0 ]] || exit 4
+            release=$(patch_release_json owner/repo v2.0.0) || exit 5
+            [[ "$(jq -r '.tag_name' <<<"$release")" == v2.0.0 ]] || exit 6
+            release=$(patch_release_json owner/repo dev) || exit 7
+            [[ "$(jq -r '.tag_name' <<<"$release")" == v2.0.0 ]]"""
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_prebuilts_use_shared_resolver_for_cli_and_patch_versions(self) -> None:
+        result = self._utils_bash(
+            """gh_req() {
+                case "$1" in
+                    */MorpheApp/morphe-patches/releases/tags/v1.2.3)
+                        echo '{"tag_name":"v1.2.3","assets":[{"name":"patches-1.2.3.mpp","browser_download_url":"https://download/patches"}]}';;
+                    */MorpheApp/morphe-cli/releases/tags/v2.3.4)
+                        echo '{"tag_name":"v2.3.4","assets":[{"name":"morphe-desktop-2.3.4-all.jar","browser_download_url":"https://download/cli"}]}';;
+                    *) return 1;;
+                esac
+            }
+            gh_dl() { printf downloaded > "$1"; }
+            output=$(get_prebuilts MorpheApp/morphe-cli v2.3.4 MorpheApp/morphe-patches 1.2.3 mpp 2>/dev/null)
+            [[ "$output" == *"patches-1.2.3.mpp"* && "$output" == *"morphe-desktop-2.3.4-all.jar"* ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_config_update_uses_shared_release_resolver(self) -> None:
+        utils = (ROOT / "utils.sh").read_text(encoding="utf-8")
+        config_update = utils.split("config_update() {", 1)[1].split("# Validate a downloaded", 1)[0]
+        self.assertIn('patch_release_json "$reseam_source" "$PATCHES_VER"', config_update)
+        self.assertIn('patch_release_json "$cli_src" "$cli_ver"', config_update)
+        self.assertIn('patch_release_json "$PATCHES_SRC" "$PATCHES_VER"', config_update)
+        self.assertNotRegex(config_update, r'releases/tags/\\$\\{(?:PATCHES_VER|cli_ver)#v\\}')
 
     def test_patch_format_detects_reseam_assets(self) -> None:
         result = self._bash(
