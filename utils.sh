@@ -139,15 +139,10 @@ get_prebuilts() {
 
 		local release_url="https://api.github.com/repos/${src}/releases"
 		local response release_tag asset_matches asset name url file staged_file marker digest
-		if [ "$ver" = "dev" ]; then
-			response=$(gh_req "$release_url" -) || return 1
-			ver=$(jq -er '[.[].tag_name | strings] | join("\n")' <<<"$response" | get_highest_ver) || return 1
-			response=$(gh_req "$release_url/tags/${ver#v}" -) || return 1
-		elif [ "$ver" = "latest" ]; then
-			response=$(gh_req "$release_url/latest" -) || return 1
-		else
-			response=$(gh_req "$release_url/tags/${ver#v}" -) || return 1
-		fi
+		response=$(patch_release_json "$src" "$ver") || {
+			epr "Could not resolve $kind release for '$src' ($ver)."
+			return 1
+		}
 		release_tag=$(jq -er '.tag_name | strings' <<<"$response") || return 1
 
 		if [ "$kind" = "Patches" ]; then
@@ -297,14 +292,8 @@ config_update() {
 				update_needed=false
 				while IFS= read -r reseam_source; do
 					[ -n "$reseam_source" ] || continue
-					source_url="https://api.github.com/repos/$reseam_source/releases"
-					if [ "$PATCHES_VER" = "dev" ]; then
-						source_release=$(gh_req "$source_url" - | jq -e -r '.[0]') || abort "config_update error: could not read releases for $reseam_source"
-					elif [ "$PATCHES_VER" = "latest" ]; then
-						source_release=$(gh_req "$source_url/latest" -) || abort "config_update error: could not read latest release for $reseam_source"
-					else
-						source_release=$(gh_req "$source_url/tags/${PATCHES_VER#v}" -) || abort "config_update error: could not read $reseam_source tag $PATCHES_VER"
-					fi
+					source_release=$(patch_release_json "$reseam_source" "$PATCHES_VER") ||
+						abort "config_update error: could not resolve $reseam_source release ($PATCHES_VER)"
 					source_tag=$(jq -e -r '.tag_name | strings' <<<"$source_release") || abort "config_update error: no Reseam release tag for $reseam_source"
 					jq -e '[.assets[]? | select(.name | endswith(".reseam"))] | length > 0' <<<"$source_release" >/dev/null ||
 						abort "config_update error: expected at least one .reseam asset in $reseam_source@$source_tag"
@@ -319,14 +308,7 @@ config_update() {
 					if ! grep -Fqx "$source_marker" build.md; then update_needed=true; fi
 				done < <(jq -r '.[]' <<<"$reseam_sources_json")
 
-				cli_rel="https://api.github.com/repos/${cli_src}/releases"
-				if [ "$cli_ver" = "dev" ]; then
-					cli_release=$(gh_req "$cli_rel" - | jq -e -r '.[0]') || continue
-				elif [ "$cli_ver" = "latest" ]; then
-					cli_release=$(gh_req "$cli_rel/latest" -) || continue
-				else
-					cli_release=$(gh_req "$cli_rel/tags/${cli_ver#v}" -) || continue
-				fi
+				cli_release=$(patch_release_json "$cli_src" "$cli_ver") || continue
 				cli_tag=$(jq -e -r '.tag_name | strings' <<<"$cli_release") || abort "config_update error: No Reseam CLI release tag"
 				jq -e '[.assets[]? | select(.name == "reseam-linux-x64")] | length == 1' <<<"$cli_release" >/dev/null ||
 					abort "config_update error: Reseam CLI release has no unique Linux x64 binary"
@@ -346,14 +328,7 @@ config_update() {
 			if [ "${sources["$source_key"]}" = 1 ]; then upped+=("$table_name"); fi
 		else
 			sources["$source_key"]=0
-			local rv_rel="https://api.github.com/repos/${PATCHES_SRC}/releases"
-			if [ "$PATCHES_VER" = "dev" ]; then
-				last_patches=$(gh_req "$rv_rel" - | jq -e -r '.[0]') || continue
-			elif [ "$PATCHES_VER" = "latest" ]; then
-				last_patches=$(gh_req "$rv_rel/latest" -) || continue
-			else
-				last_patches=$(gh_req "$rv_rel/tags/${PATCHES_VER}" -) || continue
-			fi
+			last_patches=$(patch_release_json "$PATCHES_SRC" "$PATCHES_VER") || continue
 			tag_name=$(jq -e -r '.tag_name' <<<"$last_patches") || abort "config_update error: No tag name"
 			if ! last_patches=$(jq -e -r --arg ext ".$PATCH_FORMAT" '[.assets[]? | select(.name | endswith($ext))] | if length == 1 then .[0].name else error("Expected exactly one .$PATCH_FORMAT patch bundle") end' <<<"$last_patches"); then
 				abort "config_update error: selected release for '$PATCHES_SRC' does not contain exactly one .$PATCH_FORMAT asset"
