@@ -5,12 +5,28 @@ reseam_release_json() {
 	patch_release_json "$1" "$2"
 }
 
+# Match the compatibility line used by Reseam's engine check:
+# 1.x bundles share major line 1; 0.x bundles must share major and minor.
+reseam_engine_line() {
+	local version=${1#v} major minor
+	if [[ ! "$version" =~ ^([0-9]+)\\.([0-9]+)\\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+		return 1
+	fi
+	major=${BASH_REMATCH[1]}
+	minor=${BASH_REMATCH[2]}
+	if (( 10#$major == 0 )); then
+		printf '%s.%s\\n' "$major" "$minor"
+	else
+		printf '%s\\n' "$major"
+	fi
+}
+
 get_reseam_prebuilts() {
 	local cli_src=$1 cli_ver=$2 bundle_sources_json=$3 patches_ver=$4 configured_index_url="${5-}"
 	local cli_release cli_tag cli_asset cli_url cli_digest cli_dir cli_file meta_dir meta_file
 	local source release tag assets index_asset index_digest index_url index_file trust_key
 	local bundle_name bundle_url bundle_digest bundle_file slug changelog marker key
-	local resolved_engine="" bundle_manifest bundle_engine bundle_version
+	local resolved_engine="" resolved_engine_line="" cli_engine_line="" bundle_engine_line="" bundle_manifest bundle_engine bundle_version
 	if [ "$OS" != "GNU/Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
 		epr "Reseam requires the Linux x86_64 CLI. Use GitHub Actions on ubuntu-latest for this patcher."
 		return 1
@@ -114,9 +130,20 @@ get_reseam_prebuilts() {
 				rm -f "$meta_tmp"
 				return 1
 			fi
+			bundle_engine_line=$(reseam_engine_line "$bundle_engine") || {
+				epr "Reseam bundle '$bundle_name' declares an invalid Engine version '$bundle_engine'."
+				rm -f "$meta_tmp"
+				return 1
+			}
 			if [ -z "$resolved_engine" ]; then
 				resolved_engine=$bundle_engine
-				if [ "${cli_tag#v}" != "$resolved_engine" ]; then
+				resolved_engine_line=$bundle_engine_line
+				cli_engine_line=$(reseam_engine_line "$cli_tag") || {
+					epr "Reseam CLI release '$cli_tag' has an invalid Engine version."
+					rm -f "$meta_tmp"
+					return 1
+				}
+				if [ "$cli_engine_line" != "$resolved_engine_line" ]; then
 					case "$cli_ver" in
 						latest|dev)
 							cli_release=$(reseam_release_json "$cli_src" "$resolved_engine") || {
@@ -135,7 +162,17 @@ get_reseam_prebuilts() {
 							cli_file="$cli_dir/reseam-${cli_tag#v}-linux-x64"
 							gh_dl "$cli_file" "$cli_url" "$cli_digest" >&2 || { rm -f "$meta_tmp"; return 1; }
 							chmod +x "$cli_file" || { rm -f "$meta_tmp"; return 1; }
-							pr "Selected Reseam CLI $cli_tag to match bundle engine $resolved_engine." >&2
+							cli_engine_line=$(reseam_engine_line "$cli_tag") || {
+								epr "Selected Reseam CLI release '$cli_tag' has an invalid Engine version."
+								rm -f "$meta_tmp"
+								return 1
+							}
+							if [ "$cli_engine_line" != "$resolved_engine_line" ]; then
+								epr "Selected Reseam CLI '$cli_tag' is incompatible with bundle Engine '$resolved_engine'."
+								rm -f "$meta_tmp"
+								return 1
+							fi
+							pr "Selected Reseam CLI $cli_tag for compatible bundle engine line $resolved_engine_line (bundle $resolved_engine)." >&2
 							;;
 						*)
 							epr "Configured Reseam CLI '$cli_tag' does not match bundle engine '$resolved_engine'. Set reseam-cli-version to '$resolved_engine' or use latest/dev for automatic engine matching."
@@ -144,8 +181,8 @@ get_reseam_prebuilts() {
 							;;
 					esac
 				fi
-			elif [ "$bundle_engine" != "$resolved_engine" ]; then
-				epr "Configured Reseam bundles require different engines ('$resolved_engine' and '$bundle_engine'); one CLI cannot safely inspect both."
+			elif [ "$bundle_engine_line" != "$resolved_engine_line" ]; then
+				epr "Configured Reseam bundles require incompatible engine lines ('$resolved_engine_line' from '$resolved_engine' and '$bundle_engine_line' from '$bundle_engine'); one CLI cannot safely inspect both."
 				rm -f "$meta_tmp"
 				return 1
 			fi
