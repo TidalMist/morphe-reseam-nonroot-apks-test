@@ -437,7 +437,8 @@ JSON
         self.assertIn('patch_release_json "$reseam_source" "$PATCHES_VER"', config_update)
         self.assertIn('patch_release_json "$cli_src" "$cli_ver"', config_update)
         self.assertIn('patch_release_json "$PATCHES_SRC" "$PATCHES_VER"', config_update)
-        self.assertNotRegex(config_update, r'releases/tags/\\$\\{(?:PATCHES_VER|cli_ver)#v\\}')
+        self.assertNotIn("${PATCHES_VER#v}", config_update)
+        self.assertNotIn("${cli_ver#v}", config_update)
 
     def test_patch_format_detects_reseam_assets(self) -> None:
         result = self._bash(
