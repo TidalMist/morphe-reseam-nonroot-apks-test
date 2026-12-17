@@ -222,10 +222,6 @@ def _restore_cloudscraper_session(session, session_path: str) -> int:
             rest=item.get("rest") or {},
             version=int(item.get("version") or 0),
             port=item.get("port"),
-            port_specified=bool(item.get("port_specified", False)),
-            domain_specified=bool(item.get("domain_specified", True)),
-            domain_initial_dot=bool(item.get("domain_initial_dot", False)),
-            path_specified=bool(item.get("path_specified", True)),
         )
         session.cookies.set_cookie(cookie)
 
