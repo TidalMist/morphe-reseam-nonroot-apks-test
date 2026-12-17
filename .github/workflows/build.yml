@@ -111,6 +111,12 @@ jobs:
           restore-keys: |
             reseam-prebuilts-${{ runner.os }}-
 
+      - name: Set up supported Python for isolated CloudScraper validation
+        if: ${{ github.ref == 'refs/heads/test/apkmirror-cloakbrowser-headed-xvfb' }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
       - name: Install Xvfb
         run: |
           sudo apt-get update
