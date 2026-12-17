@@ -115,7 +115,7 @@ def fetch_html(url: str, output: Path) -> None:
 
 
 def download_file(url: str, referer: str, output: Path) -> None:
-    browser = launch(args=BROWSER_ARGS)
+    browser = launch(headless=False, args=BROWSER_ARGS)
     partial = output.with_name(f".{output.name}.cloak.part")
     try:
         page = browser.new_page()
