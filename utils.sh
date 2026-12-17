@@ -665,7 +665,7 @@ apkmirror_req() {
 
 apkmirror_download() {
 	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
-	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp
+	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp cloudscraper_tmp
 	(
 		flock 9 || exit 1
 		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
@@ -722,7 +722,6 @@ apkmirror_download() {
 				apkmirror_req "$referer" - >/dev/null || break
 			fi
 		done
-		local cloudscraper_tmp
 		cloudscraper_tmp=$(mktemp "${output}.cloudscraper.part.XXXXXX") || exit 1
 		rm -f "$cloudscraper_tmp"
 		if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ] &&
