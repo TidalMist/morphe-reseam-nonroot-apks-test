@@ -707,6 +707,19 @@ apkmirror_download() {
 				apkmirror_req "$referer" - >/dev/null || break
 			fi
 		done
+		local cloudscraper_tmp
+		cloudscraper_tmp=$(mktemp "${output}.cloudscraper.part.XXXXXX") || exit 1
+		rm -f "$cloudscraper_tmp"
+		if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ] &&
+			python3 scripts/apkmirror_http_fallback.py download "$url" "$referer" "$cloudscraper_tmp" &&
+			_validate_download_file "$cloudscraper_tmp" "$output"; then
+			mv -f "$cloudscraper_tmp" "$output" || exit 1
+			_write_download_digest "$output" || exit 1
+			pr "APKMirror cloudscraper binary download and structural validation succeeded."
+			exit 0
+		fi
+		rm -f "$cloudscraper_tmp"
+		wpr "APKMirror cloudscraper binary download failed; continuing with the signed-CDN resolver."
 		local cdn_url=""
 		if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
 			wpr "APKMirror binary HTTP download failed; trying the Google Translate signed-CDN resolver."
