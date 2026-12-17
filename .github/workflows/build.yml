@@ -55,6 +55,7 @@ on:
           - direct
           - flaresolverr
           - cfb
+          - cloudscraper
           - cloakbrowser
           - relay
       apkmirror_artifact_format:
