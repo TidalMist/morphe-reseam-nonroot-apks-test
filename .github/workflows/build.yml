@@ -18,6 +18,10 @@ on:
         type: string
         required: false
         default: auto
+      apkmirror_binary_method:
+        type: string
+        required: false
+        default: cloakbrowser
 
   push:
     branches:
@@ -62,6 +66,15 @@ on:
           - auto
           - apk
           - apkm
+      apkmirror_binary_method:
+        description: Force one APKMirror binary download method
+        type: choice
+        required: true
+        default: cloakbrowser
+        options:
+          - auto
+          - cloudscraper
+          - cloakbrowser
 
 # Prevent concurrent builds from racing while uploading the same release assets.
 concurrency:
@@ -163,7 +176,8 @@ jobs:
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
           APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || 'auto' }}
           APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'auto' }}
-          APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD: '1'
+          APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD: ${{ inputs.apkmirror_binary_method == 'cloakbrowser' && '1' || '0' }}
+          APKMIRROR_TEST_FORCE_CLOUDSCRAPER_DOWNLOAD: ${{ inputs.apkmirror_binary_method == 'cloudscraper' && '1' || '0' }}
           GITHUB_REPOSITORY: ${{ github.ref == 'refs/heads/jhc-sync-reseam' && github.repository || '' }}
 
       - name: Get output
