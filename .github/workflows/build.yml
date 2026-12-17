@@ -163,6 +163,7 @@ jobs:
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
           APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || 'auto' }}
           APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'auto' }}
+          APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD: '1'
           GITHUB_REPOSITORY: ${{ github.ref == 'refs/heads/jhc-sync-reseam' && github.repository || '' }}
 
       - name: Get output
