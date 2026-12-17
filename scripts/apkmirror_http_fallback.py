@@ -8,9 +8,10 @@ other APK source.
 from __future__ import annotations
 
 import html
-import pickle
+import json
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -93,69 +94,213 @@ def is_usable_html(source: str) -> bool:
     )
 
 
+def _cloudscraper_options(state: dict | None = None) -> dict:
+    """Return stable CloudScraper 3.x settings for one APKMirror session."""
+    options = {
+        "enable_stealth": True,
+        "stealth_options": {
+            "min_delay": 0.3,
+            "max_delay": 0.8,
+            "human_like_delays": True,
+            "randomize_headers": False,
+            "browser_quirks": True,
+        },
+        "auto_refresh_on_403": True,
+        "max_403_retries": 2,
+        "session_refresh_interval": 1800,
+        "min_request_interval": 0.5,
+        "rotate_tls_ciphers": False,
+    }
+    if state:
+        if state.get("cipher_suite"):
+            options["cipherSuite"] = state["cipher_suite"]
+        if state.get("ecdh_curve"):
+            options["ecdhCurve"] = state["ecdh_curve"]
+    return options
+
+
+def _new_cloudscraper_session(state: dict | None = None):
+    import cloudscraper
+
+    session = cloudscraper.create_scraper(**_cloudscraper_options(state))
+    headers = (state or {}).get("headers", {})
+    session.headers.update({
+        "User-Agent": headers.get("User-Agent") or USER_AGENT,
+        "Accept-Language": headers.get("Accept-Language") or "en-US,en;q=0.9",
+        "Accept": headers.get("Accept")
+        or "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    })
+    return session
+
+
+def _save_cloudscraper_session(session, session_path: str) -> None:
+    """Persist only APKMirror-scoped cookies and stable request/TLS identity as JSON."""
+    cookies = []
+    for cookie in session.cookies:
+        domain = (cookie.domain or "").lstrip(".").lower()
+        if domain != "apkmirror.com" and not domain.endswith(".apkmirror.com"):
+            continue
+        rest = {
+            str(key): value if value is None or isinstance(value, (str, int, float, bool)) else str(value)
+            for key, value in (cookie._rest or {}).items()
+        }
+        cookies.append({
+            "name": cookie.name,
+            "value": cookie.value,
+            "domain": cookie.domain,
+            "path": cookie.path,
+            "secure": cookie.secure,
+            "expires": cookie.expires,
+            "discard": cookie.discard,
+            "rest": rest,
+            "version": cookie.version,
+            "port": cookie.port,
+            "port_specified": cookie.port_specified,
+            "domain_specified": cookie.domain_specified,
+            "domain_initial_dot": cookie.domain_initial_dot,
+            "path_specified": cookie.path_specified,
+        })
+
+    state = {
+        "format_version": 1,
+        "saved_at": int(time.time()),
+        "headers": {
+            key: session.headers.get(key, "")
+            for key in ("User-Agent", "Accept-Language", "Accept")
+        },
+        "cipher_suite": session.cipherSuite,
+        "ecdh_curve": session.ecdhCurve,
+        "cookies": cookies,
+    }
+    destination = Path(session_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=destination.parent,
+            prefix=destination.name + ".", suffix=".tmp", delete=False
+        ) as stream:
+            temporary_path = Path(stream.name)
+            json.dump(state, stream, ensure_ascii=False, separators=(",", ":"))
+        temporary_path.replace(destination)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def _restore_cloudscraper_session(session, session_path: str) -> int:
+    """Restore a validated JSON session snapshot without unsafe pickle deserialization."""
+    from requests.cookies import create_cookie
+
+    source = Path(session_path)
+    try:
+        state = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"could not read cloudscraper session state: {error}") from error
+    if state.get("format_version") != 1 or not isinstance(state.get("cookies"), list):
+        raise RuntimeError("unsupported or malformed cloudscraper session state")
+
+    saved_at = state.get("saved_at")
+    if not isinstance(saved_at, int) or time.time() - saved_at > 6 * 60 * 60:
+        raise RuntimeError("cloudscraper session state is older than six hours")
+
+    for item in state["cookies"]:
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
+        domain = str(item.get("domain") or "").lstrip(".").lower()
+        if domain != "apkmirror.com" and not domain.endswith(".apkmirror.com"):
+            continue
+        cookie = create_cookie(
+            name=item["name"],
+            value=str(item.get("value", "")),
+            domain=item.get("domain") or "www.apkmirror.com",
+            path=item.get("path") or "/",
+            secure=bool(item.get("secure", False)),
+            expires=item.get("expires"),
+            discard=bool(item.get("discard", False)),
+            rest=item.get("rest") or {},
+            version=int(item.get("version") or 0),
+            port=item.get("port"),
+            port_specified=bool(item.get("port_specified", False)),
+            domain_specified=bool(item.get("domain_specified", True)),
+            domain_initial_dot=bool(item.get("domain_initial_dot", False)),
+            path_specified=bool(item.get("path_specified", True)),
+        )
+        session.cookies.set_cookie(cookie)
+
+    headers = state.get("headers") or {}
+    for key in ("User-Agent", "Accept-Language", "Accept"):
+        if headers.get(key):
+            session.headers[key] = headers[key]
+    return len(session.cookies)
+
+
 def fetch_with_curl_cffi(url: str):
     from curl_cffi import requests as curl_requests
 
     last_error = None
     for fingerprint in ("chrome", "chrome136", "chrome131"):
         session = None
+        response = None
         try:
             session = curl_requests.Session(impersonate=fingerprint)
             response = session.get(url, headers={"User-Agent": USER_AGENT}, timeout=90)
             if response.status_code == 200 and is_usable_html(response.text):
+                source = response.text
+                cookies = session.cookies.copy()
                 log(f"APKMirror HTTP fallback: curl_cffi ({fingerprint})")
-                return response.text, session.cookies, USER_AGENT
+                return source, cookies, USER_AGENT
             last_error = RuntimeError(f"HTTP {response.status_code} or challenge page")
         except Exception as error:  # transport/fingerprint failures are fallback conditions
             last_error = error
-        if session is not None:
-            session.close()
+        finally:
+            if response is not None:
+                response.close()
+            if session is not None:
+                session.close()
     raise RuntimeError(f"curl_cffi failed: {last_error}")
 
 
 def fetch_with_cloudscraper(url: str):
-    import cloudscraper
-
+    session = _new_cloudscraper_session()
+    response = None
     try:
-        session = cloudscraper.create_scraper(enable_stealth=True)
-    except TypeError:
-        session = cloudscraper.create_scraper()
-    session.headers.update({"User-Agent": USER_AGENT})
-    response = session.get(url, timeout=90)
-    if response.status_code != 200 or not is_usable_html(response.text):
-        raise RuntimeError(f"cloudscraper returned HTTP {response.status_code} or a challenge page")
-    log("APKMirror HTTP fallback: cloudscraper")
-    return response.text, session.cookies, session.headers.get("User-Agent", USER_AGENT)
-
+        response = session.get(url, timeout=(15, 90))
+        if response.status_code != 200 or not is_usable_html(response.text):
+            raise RuntimeError(f"cloudscraper returned HTTP {response.status_code} or a challenge page")
+        source = response.text
+        cookies = session.cookies.copy()
+        user_agent = session.headers.get("User-Agent", USER_AGENT)
+        log("APKMirror HTTP fallback: cloudscraper")
+        return source, cookies, user_agent
+    finally:
+        if response is not None:
+            response.close()
+        session.close()
 
 
 def fetch_cloudscraper_html(url: str, output: str, session_path: str) -> None:
-    """Fetch an APKMirror page and persist its cookies for the matching binary request."""
-    import cloudscraper
-
+    """Fetch HTML and persist matching APKMirror cookies and request fingerprint."""
+    session = _new_cloudscraper_session()
+    response = None
     try:
-        session = cloudscraper.create_scraper(enable_stealth=True)
-    except TypeError:
-        session = cloudscraper.create_scraper()
-    session.headers.update({"User-Agent": USER_AGENT})
-    try:
-        response = session.get(url, timeout=90)
+        response = session.get(url, timeout=(15, 90))
         if response.status_code != 200 or not is_usable_html(response.text):
             raise RuntimeError(
                 f"cloudscraper HTML returned HTTP {response.status_code} or a challenge page"
             )
         Path(output).parent.mkdir(parents=True, exist_ok=True)
         Path(output).write_text(response.text, encoding="utf-8")
-        Path(session_path).parent.mkdir(parents=True, exist_ok=True)
-        with Path(session_path).open("wb") as stream:
-            pickle.dump(
-                {"cookies": session.cookies, "headers": dict(session.headers)},
-                stream,
-                protocol=pickle.HIGHEST_PROTOCOL,
-            )
-        log(f"APKMirror HTML retrieval: cloudscraper; saved session cookies ({len(session.cookies)} cookies)")
+        _save_cloudscraper_session(session, session_path)
+        log(
+            "APKMirror HTML retrieval: cloudscraper 3.0.0; "
+            f"saved {len(session.cookies)} cookies and stable request fingerprint"
+        )
     finally:
+        if response is not None:
+            response.close()
         session.close()
+
 
 def fetch_with_translate(url: str) -> str:
     relay = translate_url(url)
@@ -269,40 +414,54 @@ def resolve_download(url: str) -> str:
 
 
 
+def _validate_apkmirror_request_url(url: str, label: str) -> None:
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or (host != "apkmirror.com" and not host.endswith(".apkmirror.com")):
+        raise ValueError(f"{label} must be an HTTPS APKMirror URL")
+
+
 def download_with_cloudscraper(url: str, referer: str, output: str, session_path: str = "") -> None:
-    """Download an APKMirror binary with a Cloudflare-aware HTTP session.
+    """Stream an APKMirror binary using saved HTML session state when available."""
+    _validate_apkmirror_request_url(url, "download URL")
+    _validate_apkmirror_request_url(referer, "referer URL")
 
-    Visit the force-download page first so cloudscraper can establish the
-    cookies and request context required by APKMirror's download.php endpoint.
-    The caller performs the repository's normal APK/APKM structural checks.
-    """
-    import cloudscraper
+    state = None
+    if session_path and Path(session_path).is_file():
+        try:
+            state = json.loads(Path(session_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise RuntimeError(f"could not read cloudscraper session state: {error}") from error
+        if not isinstance(state, dict) or state.get("format_version") != 1:
+            raise RuntimeError("unsupported cloudscraper session state")
 
-    try:
-        session = cloudscraper.create_scraper(enable_stealth=True)
-    except TypeError:
-        session = cloudscraper.create_scraper()
-    session.headers.update({
-        "User-Agent": USER_AGENT,
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    })
+    session = _new_cloudscraper_session(state)
     target = Path(output)
     target.parent.mkdir(parents=True, exist_ok=True)
+    response = None
     try:
-        if session_path and Path(session_path).is_file():
-            with Path(session_path).open("rb") as stream:
-                saved = pickle.load(stream)
-            session.cookies.update(saved.get("cookies", {}))
-            saved_headers = saved.get("headers", {})
-            saved_agent = saved_headers.get("User-Agent") or USER_AGENT
-            session.headers.update({"User-Agent": saved_agent})
-            log(f"APKMirror binary download: reusing cloudscraper HTML session ({len(session.cookies)} cookies)")
+        if state is not None:
+            cookie_count = _restore_cloudscraper_session(session, session_path)
+            log(
+                "APKMirror binary download: restored cloudscraper session state "
+                f"({cookie_count} cookies; matching User-Agent/TLS profile)"
+            )
         else:
-            page = session.get(referer, timeout=(30, 90))
-            if page.status_code != 200:
-                raise RuntimeError(f"cloudscraper referer returned HTTP {page.status_code}")
-        session.headers.update({"Accept": "*/*", "Referer": referer})
-        response = session.get(url, stream=True, timeout=(30, 180))
+            page = session.get(referer, timeout=(15, 90))
+            try:
+                if page.status_code != 200 or not is_usable_html(page.text):
+                    raise RuntimeError(
+                        f"cloudscraper referer returned HTTP {page.status_code} or a challenge page"
+                    )
+            finally:
+                page.close()
+
+        response = session.get(
+            url,
+            headers={"Accept": "*/*", "Referer": referer},
+            stream=True,
+            timeout=(30, 180),
+        )
         if response.status_code != 200:
             raise RuntimeError(f"cloudscraper download returned HTTP {response.status_code}")
         content_type = (response.headers.get("Content-Type") or "").lower()
@@ -313,18 +472,24 @@ def download_with_cloudscraper(url: str, referer: str, output: str, session_path
             raise RuntimeError("cloudscraper received an HTML page instead of an APK/APKM binary")
         if not first:
             raise RuntimeError("cloudscraper returned an empty download")
+
+        total_bytes = 0
         with target.open("wb") as stream:
             stream.write(first)
+            total_bytes += len(first)
             for chunk in iterator:
                 if chunk:
                     stream.write(chunk)
-        if target.stat().st_size == 0:
-            raise RuntimeError("cloudscraper wrote an empty download")
-        log(f"APKMirror binary download: cloudscraper ({target.stat().st_size} bytes)")
+                    total_bytes += len(chunk)
+        if total_bytes == 0:
+            raise RuntimeError("cloudscraper returned an empty download")
+        log(f"APKMirror binary download: cloudscraper ({total_bytes} bytes)")
     except Exception:
         target.unlink(missing_ok=True)
         raise
     finally:
+        if response is not None:
+            response.close()
         session.close()
 
 
@@ -342,8 +507,8 @@ def main() -> int:
         else:
             print(
                 "usage: apkmirror_http_fallback.py html URL OUTPUT [COOKIE_FILE USER_AGENT_FILE]\n"
-                "   or: apkmirror_http_fallback.py cloudscraper-html URL OUTPUT SESSION_PICKLE\n"
-                "   or: apkmirror_http_fallback.py download URL REFERER OUTPUT [SESSION_PICKLE]\n"
+                "   or: apkmirror_http_fallback.py cloudscraper-html URL OUTPUT SESSION_JSON\n"
+                "   or: apkmirror_http_fallback.py download URL REFERER OUTPUT [SESSION_JSON]\n"
                 "   or: apkmirror_http_fallback.py resolve APKMIRROR_DOWNLOAD_URL",
                 file=sys.stderr,
             )
