@@ -39,7 +39,7 @@ class CloudScraperSessionTests(unittest.TestCase):
 
         class FakeRequestSession:
             def get(self, url, timeout, **kwargs):
-                self.assertEqual(timeout, (15, 90))
+                assert timeout == (15, 90), timeout
                 return FakeResponse()
 
         messages = []
