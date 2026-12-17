@@ -26,6 +26,7 @@ on:
   push:
     branches:
       - jhc-sync-reseam
+      - test/apkmirror-cloakbrowser-headed-xvfb
     paths:
       - 'build.sh'
       - 'utils.sh'
@@ -115,17 +116,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb
 
-      - name: Install verified CloakBrowser fallback
+      - name: Install verified CloakBrowser and CloudScraper transports
         run: |
-          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1" curl_cffi==0.17.1 cloudscraper==1.2.71
+          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1" curl_cffi==0.17.1 "cloudscraper @ git+https://github.com/VeNoMouS/cloudscraper.git@9ea528a8675f1bebd49ff853d142e94988a95178"
+          python -m pip check
           python -m playwright install-deps chromium
 
-      - name: Validate shell syntax
+      - name: Validate shell syntax and Python transports
         run: |
           for script in utils.sh build.sh lib/*.sh; do
             bash -n "$script"
           done
-          python -m py_compile scripts/apkmirror_cloak_download.py scripts/apkmirror_http_fallback.py
+          python -m py_compile scripts/apkmirror_cloak_download.py scripts/apkmirror_http_fallback.py scripts/test_apkmirror_cloudscraper_session.py
+          python -m unittest discover -s scripts -p 'test_*.py' -v
+          python -c "import cloudscraper; assert cloudscraper.__version__ == '3.0.0', cloudscraper.__version__; print('CloudScraper', cloudscraper.__version__)"
           python -c "from cloakbrowser import launch; from playwright.sync_api import TimeoutError; print('CloakBrowser and Playwright imports are ready')"
 
       - name: Update config
@@ -139,6 +143,7 @@ jobs:
           fi
 
       - name: Start FlareSolverr
+        if: ${{ github.ref != 'refs/heads/test/apkmirror-cloakbrowser-headed-xvfb' }}
         run: |
           docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2
           for attempt in {1..30}; do
@@ -151,6 +156,7 @@ jobs:
           exit 1
 
       - name: Start CloudflareBypassForScraping
+        if: ${{ github.ref != 'refs/heads/test/apkmirror-cloakbrowser-headed-xvfb' }}
         continue-on-error: true
         run: |
           if ! docker run -d --name cloudflarebypass -p 127.0.0.1:8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest; then
@@ -175,10 +181,10 @@ jobs:
           APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
           APKMIRROR_CFB_URL: http://127.0.0.1:8000/html
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
-          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || 'auto' }}
-          APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'auto' }}
+          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || (github.ref == 'refs/heads/test/apkmirror-cloakbrowser-headed-xvfb' && 'cloudscraper') || 'auto' }}
+          APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || (github.ref == 'refs/heads/test/apkmirror-cloakbrowser-headed-xvfb' && 'apk') || 'auto' }}
           APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD: ${{ inputs.apkmirror_binary_method == 'cloakbrowser' && '1' || '0' }}
-          APKMIRROR_TEST_FORCE_CLOUDSCRAPER_DOWNLOAD: ${{ inputs.apkmirror_binary_method == 'cloudscraper' && '1' || '0' }}
+          APKMIRROR_TEST_FORCE_CLOUDSCRAPER_DOWNLOAD: ${{ inputs.apkmirror_binary_method == 'cloudscraper' && '1' || (github.ref == 'refs/heads/test/apkmirror-cloakbrowser-headed-xvfb' && '1') || '0' }}
           GITHUB_REPOSITORY: ${{ github.ref == 'refs/heads/jhc-sync-reseam' && github.repository || '' }}
 
       - name: Get output
