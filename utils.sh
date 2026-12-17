@@ -572,7 +572,7 @@ apkmirror_req() {
 				local relay_html
 				relay_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
 				pr "APKMirror validation: forcing fingerprint/Translate relay for HTML: $url"
-				if ! python3 scripts/apkmirror_http_fallback.py html "$url" "$relay_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" || [ ! -s "$relay_html" ]; then
+				if ! python3 scripts/apkmirror_http_fallback.py html "$url" "$relay_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" "$cloudscraper_session" || [ ! -s "$relay_html" ]; then
 					rm -f "$relay_html"
 					return 1
 				fi
@@ -631,7 +631,7 @@ apkmirror_req() {
 				relay_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
 				if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
 					wpr "Direct HTTP, FlareSolverr and CFB failed; trying curl_cffi/cloudscraper/Translate relay: $url"
-					if python3 scripts/apkmirror_http_fallback.py html "$url" "$relay_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
+					if python3 scripts/apkmirror_http_fallback.py html "$url" "$relay_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" "$cloudscraper_session" &&
 						[ -s "$relay_html" ] && ! _apkmirror_is_challenge_html "$(cat "$relay_html")"; then
 						response=$(cat "$relay_html")
 						pr "APKMirror HTTP fingerprint/Translate fallback returned a non-challenge page." >&2
@@ -739,7 +739,7 @@ apkmirror_download() {
 		cloudscraper_tmp=$(mktemp "${output}.cloudscraper.part.XXXXXX") || exit 1
 		rm -f "$cloudscraper_tmp"
 		if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ] &&
-			python3 scripts/apkmirror_http_fallback.py download "$url" "$referer" "$cloudscraper_tmp" &&
+			python3 scripts/apkmirror_http_fallback.py download "$url" "$referer" "$cloudscraper_tmp" "$cloudscraper_session" &&
 			_validate_download_file "$cloudscraper_tmp" "$output"; then
 			mv -f "$cloudscraper_tmp" "$output" || exit 1
 			_write_download_digest "$output" || exit 1
