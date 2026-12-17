@@ -25,6 +25,42 @@ class FakeSession:
 
 
 class CloudScraperSessionTests(unittest.TestCase):
+    def test_safe_url_label_does_not_expose_query_tokens(self):
+        label = helper._safe_url_label(
+            "https://www.apkmirror.com/apk/example/?token=secret#fragment"
+        )
+        self.assertEqual(label, "https://www.apkmirror.com/apk/example/")
+        self.assertNotIn("secret", label)
+
+    def test_logged_get_reports_http_status_and_elapsed_time(self):
+        class FakeResponse:
+            status_code = 403
+            content = b"blocked"
+
+        class FakeRequestSession:
+            def get(self, url, timeout, **kwargs):
+                self.assertEqual(timeout, (15, 90))
+                return FakeResponse()
+
+        messages = []
+        original_log = helper.log
+        try:
+            helper.log = messages.append
+            response = helper._logged_get(
+                FakeRequestSession(),
+                "https://www.apkmirror.com/download/?token=secret",
+                stage="CloudScraper HTML",
+                timeout=(15, 90),
+            )
+        finally:
+            helper.log = original_log
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(any("request started" in item for item in messages))
+        self.assertTrue(any("HTTP 403" in item for item in messages))
+        self.assertTrue(any("HTTP 403 received" in item for item in messages))
+        self.assertTrue(all("secret" not in item for item in messages))
+
     def test_json_session_round_trip_preserves_scoped_cookies_and_fingerprint(self):
         source = FakeSession()
         source.cookies.set_cookie(create_cookie(
