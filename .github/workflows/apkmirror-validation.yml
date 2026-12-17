@@ -25,6 +25,7 @@ on:
           - flaresolverr
           - cfb
           - cloakbrowser
+          - cloudscraper
           - relay
       apkmirror_artifact_format:
         description: APKMirror artifact format
@@ -41,6 +42,7 @@ on:
         default: auto
         options:
           - auto
+          - cloudscraper
           - cloakbrowser
 
 permissions:
@@ -65,9 +67,16 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      - name: Install CloakBrowser fallback
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install CloakBrowser and CloudScraper transports
         run: |
-          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1" curl_cffi==0.17.1 cloudscraper==1.2.71
+          python -m venv .venv-apkmirror
+          echo "$PWD/.venv-apkmirror/bin" >> "$GITHUB_PATH"
+          . .venv-apkmirror/bin/activate
+          python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1" curl_cffi==0.17.1 "cloudscraper @ git+https://github.com/VeNoMouS/cloudscraper.git@9ea528a8675f1bebd49ff853d142e94988a95178"
           python -m playwright install-deps chromium
 
       - name: Validate scripts
@@ -75,7 +84,9 @@ jobs:
           for script in utils.sh build.sh lib/*.sh; do
             bash -n "$script"
           done
-          python -m py_compile scripts/apkmirror_cloak_download.py scripts/apkmirror_http_fallback.py
+          python -m py_compile scripts/apkmirror_cloak_download.py scripts/apkmirror_http_fallback.py scripts/test_apkmirror_cloudscraper_session.py
+          python -m unittest discover -s scripts -p 'test_*.py' -v
+          python -c "import cloudscraper; assert cloudscraper.__version__ == '3.0.0', cloudscraper.__version__; print('CloudScraper', cloudscraper.__version__)"
 
       - name: Start FlareSolverr
         if: ${{ inputs.apkmirror_html_method == 'flaresolverr' }}
@@ -146,3 +157,4 @@ jobs:
           APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || (github.event_name == 'push' && 'cloakbrowser') || 'cloakbrowser' }}
           APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'apkm' }}
           APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD: ${{ (inputs.apkmirror_binary_method == 'cloakbrowser' || (github.event_name == 'push' && github.ref == 'refs/heads/integration/apkmirror-reseam-best-of')) && '1' || '0' }}
+          APKMIRROR_TEST_FORCE_CLOUDSCRAPER_DOWNLOAD: ${{ inputs.apkmirror_binary_method == 'cloudscraper' && '1' || '0' }}
