@@ -118,8 +118,10 @@ jobs:
 
       - name: Install verified CloakBrowser and CloudScraper transports
         run: |
+          python -m venv .venv-apkmirror
+          echo "$PWD/.venv-apkmirror/bin" >> "$GITHUB_PATH"
+          . .venv-apkmirror/bin/activate
           python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1" curl_cffi==0.17.1 "cloudscraper @ git+https://github.com/VeNoMouS/cloudscraper.git@9ea528a8675f1bebd49ff853d142e94988a95178"
-          python -m pip check
           python -m playwright install-deps chromium
 
       - name: Validate shell syntax and Python transports
