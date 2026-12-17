@@ -96,6 +96,11 @@ jobs:
           restore-keys: |
             reseam-prebuilts-${{ runner.os }}-
 
+      - name: Install Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb
+
       - name: Install verified CloakBrowser fallback
         run: |
           python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1" curl_cffi==0.17.1 cloudscraper==1.2.71
@@ -150,7 +155,7 @@ jobs:
           echo "::warning::CloudflareBypassForScraping browser pool did not become ready; APKMirror will continue without this fallback."
 
       - name: Build modules/APKs
-        run: if [ -f "config.json" ]; then bash ./build.sh config.json; else bash ./build.sh config.toml; fi
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" bash -c 'if [ -f "config.json" ]; then bash ./build.sh config.json; else bash ./build.sh config.toml; fi'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
