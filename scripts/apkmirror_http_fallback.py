@@ -261,7 +261,7 @@ def fetch_with_curl_cffi(url: str):
     raise RuntimeError(f"curl_cffi failed: {last_error}")
 
 
-def fetch_with_cloudscraper(url: str):
+def fetch_with_cloudscraper(url: str, session_path: str = ""):
     session = _new_cloudscraper_session()
     response = None
     try:
@@ -271,6 +271,8 @@ def fetch_with_cloudscraper(url: str):
         source = response.text
         cookies = session.cookies.copy()
         user_agent = session.headers.get("User-Agent", USER_AGENT)
+        if session_path:
+            _save_cloudscraper_session(session, session_path)
         log("APKMirror HTTP fallback: cloudscraper")
         return source, cookies, user_agent
     finally:
@@ -341,9 +343,21 @@ def write_session(cookies, user_agent: str, cookie_path: str, agent_path: str) -
         Path(agent_path).write_text(user_agent or USER_AGENT, encoding="utf-8")
 
 
-def fetch_html(url: str, output: str, cookie_path: str = "", agent_path: str = "") -> None:
+def fetch_html(
+    url: str,
+    output: str,
+    cookie_path: str = "",
+    agent_path: str = "",
+    session_path: str = "",
+) -> None:
     failures = []
-    for fetcher in (fetch_with_curl_cffi, fetch_with_cloudscraper):
+    if session_path:
+        Path(session_path).unlink(missing_ok=True)
+    fetchers = (
+        fetch_with_curl_cffi,
+        lambda target_url: fetch_with_cloudscraper(target_url, session_path),
+    )
+    for fetcher in fetchers:
         try:
             source, cookies, user_agent = fetcher(url)
             write_session(cookies, user_agent, cookie_path, agent_path)
@@ -496,8 +510,9 @@ def download_with_cloudscraper(url: str, referer: str, output: str, session_path
 def main() -> int:
     try:
         args = sys.argv[1:]
-        if len(args) in (3, 5) and args[0] == "html":
-            fetch_html(args[1], args[2], *(args[3:] if len(args) == 5 else ("", "")))
+        if len(args) in (3, 5, 6) and args[0] == "html":
+            extra = args[3:] if len(args) in (5, 6) else ("", "")
+            fetch_html(args[1], args[2], *extra)
         elif len(args) == 4 and args[0] == "cloudscraper-html":
             fetch_cloudscraper_html(args[1], args[2], args[3])
         elif len(args) in (4, 5) and args[0] == "download":
