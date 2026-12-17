@@ -78,13 +78,16 @@ on:
           - cloudscraper
           - cloakbrowser
 
-# Prevent concurrent builds from racing while uploading the same release assets.
+# Keep release builds serialized. Experimental APKMirror validation runs may
+# supersede an older stalled run on the same test branch.
 concurrency:
   group: build-modules-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref == 'refs/heads/test/apkmirror-cloakbrowser-headed-xvfb' }}
 
 jobs:
   run:
+    # Bound only isolated validation; preserve the existing runner limit for builds/releases.
+    timeout-minutes: ${{ github.ref == 'refs/heads/test/apkmirror-cloakbrowser-headed-xvfb' && 35 || 360 }}
     permissions: write-all
     runs-on: ubuntu-latest
     steps:
