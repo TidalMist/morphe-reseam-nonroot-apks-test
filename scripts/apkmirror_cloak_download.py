@@ -8,6 +8,7 @@ verification remain in utils.sh.
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 from cloakbrowser import launch
@@ -17,7 +18,7 @@ BROWSER_ARGS = ["--no-sandbox", "--disable-dev-shm-usage"]
 NAVIGATION_TIMEOUT_MS = 90_000
 NETWORK_IDLE_TIMEOUT_MS = 15_000
 CHALLENGE_WAIT_TIMEOUT_MS = 60_000
-CHALLENGE_POLL_INTERVAL_MS = 5_000
+CHALLENGE_POLL_INTERVAL_MS = 1_000
 CHALLENGE_MARKERS = (
     "attention required",
     "cf-chl",
@@ -63,7 +64,10 @@ def wait_for_challenge_clear(page) -> None:
             f"CloakBrowser: Cloudflare challenge still active "
             f"({elapsed_ms // 1000}s elapsed, title={title!r}); waiting."
         )
-        page.wait_for_timeout(CHALLENGE_POLL_INTERVAL_MS)
+        # A short context query lets Playwright process pending browser events.
+        # Avoid wait_for_timeout(), which issues a detectable CDP command.
+        page.context.cookies()
+        time.sleep(CHALLENGE_POLL_INTERVAL_MS / 1000)
         elapsed_ms += CHALLENGE_POLL_INTERVAL_MS
     title, matched = challenge_state(page)
     raise RuntimeError(
@@ -91,7 +95,7 @@ def validate_page(source: str, page) -> None:
 
 
 def fetch_html(url: str, output: Path) -> None:
-    browser = launch(args=BROWSER_ARGS)
+    browser = launch(headless=False, args=BROWSER_ARGS)
     try:
         page = browser.new_page()
         page.set_default_navigation_timeout(NAVIGATION_TIMEOUT_MS)
