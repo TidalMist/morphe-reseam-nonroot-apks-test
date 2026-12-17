@@ -98,6 +98,7 @@ def _cloudscraper_options(state: dict | None = None) -> dict:
     """Return stable CloudScraper 3.x settings for one APKMirror session."""
     options = {
         "enable_stealth": True,
+        "browser": {"browser": "chrome", "platform": "windows", "mobile": False},
         "stealth_options": {
             "min_delay": 0.3,
             "max_delay": 0.8,
@@ -197,7 +198,7 @@ def _restore_cloudscraper_session(session, session_path: str) -> int:
         state = json.loads(source.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise RuntimeError(f"could not read cloudscraper session state: {error}") from error
-    if state.get("format_version") != 1 or not isinstance(state.get("cookies"), list):
+    if not isinstance(state, dict) or state.get("format_version") != 1 or not isinstance(state.get("cookies"), list):
         raise RuntimeError("unsupported or malformed cloudscraper session state")
 
     saved_at = state.get("saved_at")
