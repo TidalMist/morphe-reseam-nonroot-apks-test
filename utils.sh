@@ -535,7 +535,7 @@ _apkmirror_cloudflarebypass_get() {
 apkmirror_req() {
 	local url=$1 output=$2 response tmp cookie_header="" user_agent=""
 	local session_dir=${TEMP_DIR:-/tmp} cloudscraper_session
-	cloudscraper_session="$session_dir/apkmirror-cloudscraper-session.pkl"
+	cloudscraper_session="$session_dir/apkmirror-cloudscraper-session.json"
 	APKMIRROR_LAST_RESPONSE=""
 	APKMIRROR_HARD_BLOCK=0
 	local test_method=${APKMIRROR_TEST_HTML_METHOD:-auto}
@@ -679,7 +679,7 @@ apkmirror_req() {
 apkmirror_download() {
 	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
 	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp cloudscraper_tmp cloudscraper_session
-	cloudscraper_session="$session_dir/apkmirror-cloudscraper-session.pkl"
+	cloudscraper_session="$session_dir/apkmirror-cloudscraper-session.json"
 	(
 		flock 9 || exit 1
 		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
