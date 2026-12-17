@@ -537,6 +537,7 @@ apkmirror_req() {
 	local session_dir=${TEMP_DIR:-/tmp} cloudscraper_session session_key
 	session_key=$(printf '%s' "$url" | sha256sum | awk '{print $1}')
 	cloudscraper_session="$session_dir/apkmirror-cloudscraper-${session_key}.json"
+	rm -f "$cloudscraper_session"
 	APKMIRROR_LAST_RESPONSE=""
 	APKMIRROR_HARD_BLOCK=0
 	local test_method=${APKMIRROR_TEST_HTML_METHOD:-auto}
