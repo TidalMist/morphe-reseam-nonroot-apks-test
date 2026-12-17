@@ -669,6 +669,21 @@ apkmirror_download() {
 	(
 		flock 9 || exit 1
 		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
+		if [ "${APKMIRROR_TEST_FORCE_CLOUDSCRAPER_DOWNLOAD:-0}" = "1" ]; then
+			cloudscraper_tmp=$(mktemp "${output}.cloudscraper.part.XXXXXX") || exit 1
+			rm -f "$cloudscraper_tmp"
+			if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ] &&
+				python3 scripts/apkmirror_http_fallback.py download "$url" "$referer" "$cloudscraper_tmp" &&
+				_validate_download_file "$cloudscraper_tmp" "$output"; then
+				mv -f "$cloudscraper_tmp" "$output" || exit 1
+				_write_download_digest "$output" || exit 1
+				pr "Forced APKMirror cloudscraper download validation succeeded."
+				exit 0
+			fi
+			rm -f "$cloudscraper_tmp"
+			epr "Forced APKMirror cloudscraper download validation failed."
+			exit 1
+		fi
 		if [ "${APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD:-0}" = "1" ]; then
 			browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
 			rm -f "$browser_tmp"
