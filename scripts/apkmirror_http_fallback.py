@@ -191,7 +191,7 @@ def _save_cloudscraper_session(session, session_path: str) -> None:
 
 def _restore_cloudscraper_session(session, session_path: str) -> int:
     """Restore a validated JSON session snapshot without unsafe pickle deserialization."""
-    from requests.cookies import create_cookie
+    from http.cookiejar import Cookie
 
     source = Path(session_path)
     try:
@@ -211,17 +211,24 @@ def _restore_cloudscraper_session(session, session_path: str) -> int:
         domain = str(item.get("domain") or "").lstrip(".").lower()
         if domain != "apkmirror.com" and not domain.endswith(".apkmirror.com"):
             continue
-        cookie = create_cookie(
+        cookie = Cookie(
+            version=int(item.get("version") or 0),
             name=item["name"],
             value=str(item.get("value", "")),
+            port=item.get("port"),
+            port_specified=bool(item.get("port_specified", False)),
             domain=item.get("domain") or "www.apkmirror.com",
+            domain_specified=bool(item.get("domain_specified", True)),
+            domain_initial_dot=bool(item.get("domain_initial_dot", False)),
             path=item.get("path") or "/",
+            path_specified=bool(item.get("path_specified", True)),
             secure=bool(item.get("secure", False)),
             expires=item.get("expires"),
             discard=bool(item.get("discard", False)),
+            comment=None,
+            comment_url=None,
             rest=item.get("rest") or {},
-            version=int(item.get("version") or 0),
-            port=item.get("port"),
+            rfc2109=False,
         )
         session.cookies.set_cookie(cookie)
 
