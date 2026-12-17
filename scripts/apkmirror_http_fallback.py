@@ -238,16 +238,70 @@ def resolve_download(url: str) -> str:
     print(original)
 
 
+
+def download_with_cloudscraper(url: str, referer: str, output: str) -> None:
+    """Download an APKMirror binary with a Cloudflare-aware HTTP session.
+
+    Visit the force-download page first so cloudscraper can establish the
+    cookies and request context required by APKMirror's download.php endpoint.
+    The caller performs the repository's normal APK/APKM structural checks.
+    """
+    import cloudscraper
+
+    try:
+        session = cloudscraper.create_scraper(enable_stealth=True)
+    except TypeError:
+        session = cloudscraper.create_scraper()
+    session.headers.update({
+        "User-Agent": USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    })
+    target = Path(output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        page = session.get(referer, timeout=(30, 90))
+        if page.status_code != 200:
+            raise RuntimeError(f"cloudscraper referer returned HTTP {page.status_code}")
+        session.headers.update({"Accept": "*/*", "Referer": referer})
+        response = session.get(url, stream=True, timeout=(30, 180))
+        if response.status_code != 200:
+            raise RuntimeError(f"cloudscraper download returned HTTP {response.status_code}")
+        content_type = (response.headers.get("Content-Type") or "").lower()
+        iterator = response.iter_content(chunk_size=1024 * 1024)
+        first = next(iterator, b"")
+        prefix = first.lstrip().lower()
+        if "text/html" in content_type or prefix.startswith((b"<!doctype html", b"<html")):
+            raise RuntimeError("cloudscraper received an HTML page instead of an APK/APKM binary")
+        if not first:
+            raise RuntimeError("cloudscraper returned an empty download")
+        with target.open("wb") as stream:
+            stream.write(first)
+            for chunk in iterator:
+                if chunk:
+                    stream.write(chunk)
+        if target.stat().st_size == 0:
+            raise RuntimeError("cloudscraper wrote an empty download")
+        log(f"APKMirror binary download: cloudscraper ({target.stat().st_size} bytes)")
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    finally:
+        session.close()
+
+
 def main() -> int:
     try:
         args = sys.argv[1:]
         if len(args) in (3, 5) and args[0] == "html":
             fetch_html(args[1], args[2], *(args[3:] if len(args) == 5 else ("", "")))
+        elif len(args) == 4 and args[0] == "download":
+            download_with_cloudscraper(args[1], args[2], args[3])
         elif len(args) == 2 and args[0] == "resolve":
             resolve_download(args[1])
         else:
             print(
                 "usage: apkmirror_http_fallback.py html URL OUTPUT [COOKIE_FILE USER_AGENT_FILE]\n"
+                "   or: apkmirror_http_fallback.py download URL REFERER OUTPUT\n"
                 "   or: apkmirror_http_fallback.py resolve APKMIRROR_DOWNLOAD_URL",
                 file=sys.stderr,
             )
