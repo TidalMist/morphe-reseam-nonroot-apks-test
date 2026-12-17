@@ -534,7 +534,8 @@ _apkmirror_cloudflarebypass_get() {
 
 apkmirror_req() {
 	local url=$1 output=$2 response tmp cookie_header="" user_agent=""
-	local session_dir=${TEMP_DIR:-/tmp}
+	local session_dir=${TEMP_DIR:-/tmp} cloudscraper_session
+	cloudscraper_session="$session_dir/apkmirror-cloudscraper-session.pkl"
 	APKMIRROR_LAST_RESPONSE=""
 	APKMIRROR_HARD_BLOCK=0
 	local test_method=${APKMIRROR_TEST_HTML_METHOD:-auto}
@@ -554,6 +555,18 @@ apkmirror_req() {
 				pr "APKMirror validation: forcing CloudflareBypassForScraping for HTML: $url"
 				_apkmirror_cloudflarebypass_get "$url" || return 1
 				response=$APKMIRROR_RESPONSE
+				;;
+			cloudscraper)
+				local cloudscraper_html
+				cloudscraper_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+				rm -f "$cloudscraper_session"
+				pr "APKMirror validation: forcing cloudscraper HTML with a reusable session: $url"
+				if ! python3 scripts/apkmirror_http_fallback.py cloudscraper-html "$url" "$cloudscraper_html" "$cloudscraper_session" || [ ! -s "$cloudscraper_html" ]; then
+					rm -f "$cloudscraper_html" "$cloudscraper_session"
+					return 1
+				fi
+				response=$(cat "$cloudscraper_html")
+				rm -f "$cloudscraper_html"
 				;;
 			relay)
 				local relay_html
@@ -665,7 +678,8 @@ apkmirror_req() {
 
 apkmirror_download() {
 	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
-	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp cloudscraper_tmp
+	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp cloudscraper_tmp cloudscraper_session
+	cloudscraper_session="$session_dir/apkmirror-cloudscraper-session.pkl"
 	(
 		flock 9 || exit 1
 		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
@@ -673,7 +687,7 @@ apkmirror_download() {
 			cloudscraper_tmp=$(mktemp "${output}.cloudscraper.part.XXXXXX") || exit 1
 			rm -f "$cloudscraper_tmp"
 			if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ] &&
-				python3 scripts/apkmirror_http_fallback.py download "$url" "$referer" "$cloudscraper_tmp" &&
+				python3 scripts/apkmirror_http_fallback.py download "$url" "$referer" "$cloudscraper_tmp" "$cloudscraper_session" &&
 				_validate_download_file "$cloudscraper_tmp" "$output"; then
 				mv -f "$cloudscraper_tmp" "$output" || exit 1
 				_write_download_digest "$output" || exit 1
