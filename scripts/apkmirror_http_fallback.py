@@ -126,7 +126,7 @@ def _new_cloudscraper_session(state: dict | None = None):
     session = cloudscraper.create_scraper(**_cloudscraper_options(state))
     headers = (state or {}).get("headers", {})
     session.headers.update({
-        "User-Agent": headers.get("User-Agent") or USER_AGENT,
+        "User-Agent": headers.get("User-Agent") or session.headers.get("User-Agent") or USER_AGENT,
         "Accept-Language": headers.get("Accept-Language") or "en-US,en;q=0.9",
         "Accept": headers.get("Accept")
         or "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
