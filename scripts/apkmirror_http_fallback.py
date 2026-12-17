@@ -38,6 +38,44 @@ def log(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
+def _safe_url_label(url: str) -> str:
+    """Return a URL label without query strings, fragments, or credentials."""
+    parts = urlsplit(url)
+    host = parts.hostname or "<unknown-host>"
+    path = parts.path or "/"
+    return f"{parts.scheme}://{host}{path}"
+
+
+def _logged_get(session, url: str, *, stage: str, timeout, **kwargs):
+    """Log the boundaries and duration of a blocking HTTP request."""
+    started = time.monotonic()
+    log(
+        f"APKMirror {stage}: request started "
+        f"({_safe_url_label(url)}; timeout={timeout})"
+    )
+    try:
+        response = session.get(url, timeout=timeout, **kwargs)
+    except Exception as error:
+        elapsed = time.monotonic() - started
+        log(
+            f"APKMirror {stage}: request failed after {elapsed:.1f}s "
+            f"({type(error).__name__}: {error})"
+        )
+        raise
+    elapsed = time.monotonic() - started
+    log(
+        f"APKMirror {stage}: response received "
+        f"(HTTP {response.status_code}; {elapsed:.1f}s; "
+        f"{len(response.content) if not kwargs.get('stream') else 'streamed'} bytes)"
+    )
+    if response.status_code == 403:
+        log(
+            f"::warning::APKMirror {stage}: HTTP 403 received; "
+            "CloudScraper's configured session recovery has returned control"
+        )
+    return response
+
+
 def translate_url(url: str) -> str:
     parts = urlsplit(url)
     host = parts.hostname or ""
@@ -290,7 +328,9 @@ def fetch_cloudscraper_html(url: str, output: str, session_path: str) -> None:
     session = _new_cloudscraper_session()
     response = None
     try:
-        response = session.get(url, timeout=(15, 90))
+        response = _logged_get(
+            session, url, stage="CloudScraper HTML", timeout=(15, 90)
+        )
         if response.status_code != 200 or not is_usable_html(response.text):
             raise RuntimeError(
                 f"cloudscraper HTML returned HTTP {response.status_code} or a challenge page"
@@ -465,7 +505,9 @@ def download_with_cloudscraper(url: str, referer: str, output: str, session_path
                 f"({cookie_count} cookies; matching User-Agent/TLS profile)"
             )
         else:
-            page = session.get(referer, timeout=(15, 90))
+            page = _logged_get(
+                session, referer, stage="CloudScraper referer", timeout=(15, 90)
+            )
             try:
                 if page.status_code != 200 or not is_usable_html(page.text):
                     raise RuntimeError(
@@ -474,8 +516,10 @@ def download_with_cloudscraper(url: str, referer: str, output: str, session_path
             finally:
                 page.close()
 
-        response = session.get(
+        response = _logged_get(
+            session,
             url,
+            stage="CloudScraper binary",
             headers={"Accept": "*/*", "Referer": referer},
             stream=True,
             timeout=(30, 180),
@@ -492,6 +536,7 @@ def download_with_cloudscraper(url: str, referer: str, output: str, session_path
             raise RuntimeError("cloudscraper returned an empty download")
 
         total_bytes = 0
+        next_progress_bytes = 10 * 1024 * 1024
         with target.open("wb") as stream:
             stream.write(first)
             total_bytes += len(first)
@@ -499,6 +544,14 @@ def download_with_cloudscraper(url: str, referer: str, output: str, session_path
                 if chunk:
                     stream.write(chunk)
                     total_bytes += len(chunk)
+                    if total_bytes >= next_progress_bytes:
+                        log(
+                            "APKMirror CloudScraper binary: "
+                            f"{total_bytes / (1024 * 1024):.1f} MiB received"
+                        )
+                        next_progress_bytes = (
+                            total_bytes // (10 * 1024 * 1024) + 1
+                        ) * (10 * 1024 * 1024)
         if total_bytes == 0:
             raise RuntimeError("cloudscraper returned an empty download")
         log(f"APKMirror binary download: cloudscraper ({total_bytes} bytes)")
