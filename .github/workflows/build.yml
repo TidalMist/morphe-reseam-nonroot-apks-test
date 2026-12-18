@@ -138,7 +138,7 @@ jobs:
         run: |
           if ! docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2; then
             echo "::warning::Could not start FlareSolverr; the remaining APKMirror fallbacks will still be tried."
-            exit 0
+            exit 1
           fi
           for attempt in {1..30}; do
             if curl -fsS http://127.0.0.1:8191/health >/dev/null; then
@@ -148,6 +148,7 @@ jobs:
           done
           docker logs flaresolverr
           echo "::warning::FlareSolverr did not become ready; the remaining APKMirror fallbacks will still be tried."
+          exit 1
 
       - name: Start CloudflareBypassForScraping
         if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'cfb' }}
@@ -155,7 +156,7 @@ jobs:
         run: |
           if ! docker run -d --name cloudflarebypass -p 127.0.0.1:8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest; then
             echo "::warning::Could not start CloudflareBypassForScraping; APKMirror will still try direct requests and FlareSolverr."
-            exit 0
+            exit 1
           fi
           for attempt in {1..45}; do
             if response=$(curl -fsS --max-time 5 http://127.0.0.1:8000/browsers 2>/dev/null) &&
@@ -167,6 +168,7 @@ jobs:
           done
           docker logs cloudflarebypass
           echo "::warning::CloudflareBypassForScraping browser pool did not become ready; APKMirror will continue without this fallback."
+          exit 1
 
       - name: Build modules/APKs
         run: if [ -f "config.json" ]; then bash ./build.sh config.json; else bash ./build.sh config.toml; fi
