@@ -67,8 +67,8 @@ jobs:
           python -m pip install --disable-pip-version-check --no-cache-dir curl_cffi==0.17.1 cloudscraper==1.2.71
 
       - name: Install CloakBrowser fallback
-        if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'cloakbrowser' }}
-        continue-on-error: true
+        if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'cloakbrowser' || inputs.apkmirror_binary_method == 'auto' || inputs.apkmirror_binary_method == 'cloakbrowser' }}
+        continue-on-error: ${{ inputs.apkmirror_html_method != 'cloakbrowser' && inputs.apkmirror_binary_method != 'cloakbrowser' }}
         run: |
           python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1"
           python -m playwright install-deps chromium
