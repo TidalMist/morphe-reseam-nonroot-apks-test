@@ -15,6 +15,18 @@ if _apkmirror_is_challenge_html '<html><script src="/recaptcha/api.js"></script>
   echo "A normal APKMirror page was incorrectly classified as a challenge" >&2
   exit 1
 fi
+if ! _apkmirror_is_usable_html '<html><title>APKMirror</title><body>This is a sufficiently complete APKMirror page used by the local validation test.</body></html>'; then
+  echo "A valid APKMirror HTML page was rejected" >&2
+  exit 1
+fi
+if _apkmirror_is_usable_html '<html><title>Other site</title><body>This is a sufficiently long unrelated HTML page.</body></html>'; then
+  echo "An unrelated HTML page was accepted as an APKMirror page" >&2
+  exit 1
+fi
+if [[ "${DL_SRCS[*]}" != "direct apkmirror archive" ]]; then
+  echo "APKMirror must be attempted before Archive.org" >&2
+  exit 1
+fi
 
 WORK=$(mktemp -d)
 TEMP_DIR="$WORK/cache"
@@ -101,6 +113,36 @@ HTML
 range_html=$(cat "$range_fixture")
 selected_bundle_range=$(apkmirror_search "$range_html" 420dpi arm64-v8a BUNDLE) || { echo "APKMirror range bundle selection failed" >&2; exit 1; }
 [ "$selected_bundle_range" = "https://www.apkmirror.com/bundle-120-480/" ] || { echo "Unexpected density-range bundle URL: $selected_bundle_range" >&2; exit 1; }
+
+# When variants differ by minimum Android version, prefer the row compatible
+# with the oldest Android release after ABI and density eligibility are met.
+min_api_fixture="$WORK/apkmirror-min-api.html"
+cat >"$min_api_fixture" <<'HTML'
+<div class="variants-table">
+  <div class="table-row">
+    <div class="table-cell">Version 1.0</div>
+    <div class="table-cell">arm64-v8a</div>
+    <div class="table-cell">Android 12.0+</div>
+    <div class="table-cell">nodpi</div>
+    <span class="apkm-badge">APK</span>
+    <a class="accent_color" href="/apk-android-12/">download</a>
+  </div>
+  <div class="table-row">
+    <div class="table-cell">Version 1.0</div>
+    <div class="table-cell">arm64-v8a</div>
+    <div class="table-cell">Android 8.0+</div>
+    <div class="table-cell">nodpi</div>
+    <span class="apkm-badge">APK</span>
+    <a class="accent_color" href="/apk-android-8/">download</a>
+  </div>
+</div>
+HTML
+selected_min_api=$(apkmirror_search "$(cat "$min_api_fixture")" nodpi arm64-v8a APK) || {
+  echo "APKMirror minimum-Android variant selection failed" >&2; exit 1;
+}
+[ "$selected_min_api" = "https://www.apkmirror.com/apk-android-8/" ] || {
+  echo "APKMirror did not prefer the lowest minimum Android version: $selected_min_api" >&2; exit 1;
+}
 
 make_zip() {
   local dir=$1 name=$2 content=$3

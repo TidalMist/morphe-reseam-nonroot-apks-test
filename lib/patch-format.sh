@@ -11,7 +11,15 @@ patch_release_json() {
 			gh_req "$url/tags/$tag" -
 			;;
 		latest) gh_req "$url/latest" - ;;
-		*) gh_req "$url/tags/${version#v}" - ;;
+		*)
+			# GitHub release tags may include or omit the leading "v".
+			# Try the conventional v-prefixed tag first, then the exact configured value.
+			if [[ "$version" == v* ]]; then
+				gh_req "$url/tags/$version" - || gh_req "$url/tags/${version#v}" -
+			else
+				gh_req "$url/tags/v$version" - || gh_req "$url/tags/$version" -
+			fi
+			;;
 	esac
 }
 
