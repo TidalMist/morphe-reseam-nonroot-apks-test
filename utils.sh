@@ -692,14 +692,19 @@ apkmirror_download() {
 	local binary_method=${APKMIRROR_TEST_BINARY_METHOD:-auto}
 	(
 		flock 9 || exit 1
-		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
-		# Never let a stale/invalid prior file survive a forced method or a failed retry.
-		rm -f "$output" "${output}.sha256"
 		if [ "${APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD:-0}" = "1" ]; then binary_method=cloakbrowser; fi
 		case "$binary_method" in
 			auto|direct|translate|cloakbrowser) ;;
 			*) epr "Invalid APKMIRROR_TEST_BINARY_METHOD: $binary_method"; exit 2 ;;
 		esac
+		# Forced methods must perform a fresh request; otherwise a valid cached
+		# APK silently makes every isolated method test pass without running it.
+		if [ "$binary_method" = "auto" ] && [ -s "$output" ] && _validate_download_file "$output" "$output"; then
+			_write_download_digest "$output"
+			exit $?
+		fi
+		# Never let a stale/invalid prior file survive a forced method or a failed retry.
+		rm -f "$output" "${output}.sha256"
 		if [ "$binary_method" = "cloakbrowser" ]; then
 			browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
 			rm -f "$browser_tmp"

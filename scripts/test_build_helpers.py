@@ -309,6 +309,24 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_forced_apkmirror_binary_method_ignores_valid_cached_output(self) -> None:
+        source_apk = str(self.universal)
+        result = self._utils_bash(
+            f"""cp "{source_apk}" "$TEMP_DIR/cached.apk"
+            _req() {{ printf attempted > "$TEMP_DIR/direct-attempted"; return 1; }}
+            req() {{ printf attempted > "$TEMP_DIR/direct-attempted"; return 1; }}
+            apkmirror_req() {{ return 1; }}
+            APKMIRROR_TEST_BINARY_METHOD=direct
+            if apkmirror_download "https://www.apkmirror.com/download.php?id=123" "$TEMP_DIR/cached.apk"; then
+                echo "Forced direct mode reused a cached APK instead of testing Direct HTTP" >&2
+                exit 1
+            fi
+            [[ -f "$TEMP_DIR/direct-attempted" ]]
+            [[ ! -e "$TEMP_DIR/cached.apk" ]]
+            [[ ! -e "$TEMP_DIR/cached.apk.sha256" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_forced_apkmirror_direct_binary_mode_does_not_use_other_fallbacks(self) -> None:
         result = self._utils_bash(
             """_req() { return 1; }
