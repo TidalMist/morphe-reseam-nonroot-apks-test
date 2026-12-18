@@ -1,12 +1,6 @@
 name: Build validation
 
 on:
-  push:
-    branches:
-      - jhc-sync-reseam
-  pull_request:
-    branches:
-      - jhc-sync-reseam
   workflow_dispatch:
 
 permissions:

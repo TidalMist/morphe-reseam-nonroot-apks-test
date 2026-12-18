@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from apkmirror_http_fallback import (  # noqa: E402
+    CURL_CFFI_FINGERPRINTS,
     is_usable_html,
     log,
     rewrite_translated_links,
@@ -18,6 +19,12 @@ from apkmirror_http_fallback import (  # noqa: E402
 
 
 class APKMirrorTranslateRelayTests(unittest.TestCase):
+    def test_curl_cffi_user_agents_match_tls_fingerprints(self) -> None:
+        agents = dict(CURL_CFFI_FINGERPRINTS)
+        self.assertIn("Chrome/136.", agents["chrome136"])
+        self.assertIn("Chrome/131.", agents["chrome131"])
+        self.assertNotEqual(agents["chrome136"], agents["chrome131"])
+
     def test_apkmirror_url_is_translated_without_losing_existing_query(self) -> None:
         result = translate_url("https://www.apkmirror.com/download.php?id=123&key=abc")
         self.assertTrue(result.startswith("https://www-apkmirror-com.translate.goog/download.php?"))

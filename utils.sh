@@ -543,135 +543,129 @@ apkmirror_req() {
 			direct)
 				pr "APKMirror validation: forcing Direct HTTP for HTML: $url"
 				response=$(req "$url" - 2>/dev/null) || response=""
-				if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then response=""; fi
-				;;
-			flaresolverr)
-				pr "APKMirror validation: forcing FlareSolverr for HTML: $url"
-				_apkmirror_flaresolverr_get "$url" || return 1
-				response=$APKMIRROR_RESPONSE
-				;;
-			cfb)
-				pr "APKMirror validation: forcing CloudflareBypassForScraping for HTML: $url"
-				_apkmirror_cloudflarebypass_get "$url" || return 1
-				response=$APKMIRROR_RESPONSE
-				;;
-			relay)
-				local relay_html
-				relay_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
-				pr "APKMirror validation: forcing fingerprint/Translate relay for HTML: $url"
-				if ! python3 scripts/apkmirror_http_fallback.py html "$url" "$relay_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" || [ ! -s "$relay_html" ]; then
-					rm -f "$relay_html"
-					return 1
-				fi
-				response=$(cat "$relay_html")
-				rm -f "$relay_html"
-				;;
-			cloakbrowser)
-				local browser_html
-				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
-				pr "APKMirror validation: forcing CloakBrowser for HTML: $url"
-				if ! python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" || [ ! -s "$browser_html" ]; then rm -f "$browser_html"; return 1; fi
-				response=$(cat "$browser_html")
-				rm -f "$browser_html"
-				;;
-			*) epr "Invalid APKMIRROR_TEST_HTML_METHOD: $test_method"; return 2 ;;
-		esac
-		if [ -z "$response" ] || _apkmirror_is_challenge_html "$response"; then
-			epr "Forced APKMirror HTML method $test_method did not return a usable page: $url"
-			return 1
-		fi
-		if [ "$output" = "-" ]; then printf "%s\n" "$response"; return 0; fi
-		tmp=$(mktemp "$(dirname "$output")/tmp.$(basename "$output").XXXXXX") || return 1
-		printf "%s" "$response" > "$tmp" && mv -f "$tmp" "$output"
-		return $?
-	fi
-	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
-	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
-	if [ -n "$cookie_header" ]; then
-		response=$(_req "$url" - \
-			-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
-			-H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
-			-H "Accept-Language: en-US,en;q=0.9" \
-			-H "Cookie: $cookie_header" 2>/dev/null) || response=""
-	else
-		response=$(req "$url" - 2>/dev/null) || response=""
-	fi
-	if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then
-		APKMIRROR_LAST_RESPONSE=$response
-		_apkmirror_is_hard_block_html "$response" && APKMIRROR_HARD_BLOCK=1
-		wpr "Direct APKMirror request returned a Cloudflare challenge page: $url"
-		response=""
-	fi
-	if [ -z "$response" ]; then
-		wpr "Direct APKMirror request failed; trying FlareSolverr: $url"
-		if _apkmirror_flaresolverr_get "$url"; then
-			response=$APKMIRROR_RESPONSE
-		else
-			wpr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
-			if _apkmirror_cloudflarebypass_get "$url"; then
-				response=$APKMIRROR_RESPONSE
-			else
-				if [ "$APKMIRROR_HARD_BLOCK" = 1 ] || _apkmirror_is_hard_block_html "$APKMIRROR_LAST_RESPONSE"; then
-					wpr "HTTP solvers received an explicit APKMirror block; trying the remaining APKMirror-only fallbacks."
-				fi
-				local relay_html
-				relay_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
-				if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
-					wpr "Direct HTTP, FlareSolverr and CFB failed; trying curl_cffi/cloudscraper/Translate relay: $url"
-					if python3 scripts/apkmirror_http_fallback.py html "$url" "$relay_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" &&
-						[ -s "$relay_html" ] && ! _apkmirror_is_challenge_html "$(cat "$relay_html")"; then
-						response=$(cat "$relay_html")
-						pr "APKMirror HTTP fingerprint/Translate fallback returned a non-challenge page." >&2
-					else
-						rm -f "$relay_html"
-						relay_html=""
-					fi
-				fi
-			if [ -z "$response" ]; then
-				local browser_html
-				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
-				if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_cloak_download.py" ]; then
-					wpr "APKMirror HTTP fallbacks failed; trying the CloakBrowser page fallback: $url"
-					if python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" &&
-						[ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
-						response=$(cat "$browser_html")
-						pr "CloakBrowser returned a non-challenge APKMirror HTML page." >&2
-					else
-						rm -f "$browser_html"
-						epr "All APKMirror HTML methods failed for: $url"
-						return 1
-					fi
-					rm -f "$browser_html"
-				else
-					epr "All APKMirror HTML methods failed for: $url"
-					return 1
-				fi
-			fi
-			[ -n "${relay_html:-}" ] && rm -f "$relay_html"
-			fi
-		fi
-	fi
-	if [ "$output" = "-" ]; then
-		printf '%s\n' "$response"
-		return 0
-	fi
-	tmp="$(dirname "$output")/tmp.$(basename "$output").$$"
-	if ! printf '%s' "$response" > "$tmp"; then
-		rm -f "$tmp"
-		return 1
-	fi
+				if [ -n "$response" ] && _apkmirror_is_challenge__apkmirror_write_html() {
+	local response=$1 output=$2 tmp
+	if [ -z "$response" ] || _apkmirror_is_challenge_html "$response"; then return 1; fi
+	if [ "$output" = "-" ]; then printf '%s\n' "$response"; return 0; fi
+	tmp=$(mktemp "$(dirname "$output")/tmp.$(basename "$output").XXXXXX") || return 1
+	if ! printf '%s' "$response" > "$tmp"; then rm -f "$tmp"; return 1; fi
 	mv -f "$tmp" "$output"
 }
 
-apkmirror_download() {
-	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
-	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp
-	(
-		flock 9 || exit 1
-		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
-		if [ "${APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD:-0}" = "1" ]; then
-			browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
-			rm -f "$browser_tmp"
+apkmirror_req() {
+	local url=$1 output=$2 response="" tmp="" cookie_header="" user_agent=""
+	local session_dir=${TEMP_DIR:-/tmp}
+	local test_method=${APKMIRROR_TEST_HTML_METHOD:-auto}
+	APKMIRROR_LAST_RESPONSE=""
+	APKMIRROR_HARD_BLOCK=0
+	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
+	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
+
+	case "$test_method" in
+		direct)
+			pr "APKMirror validation: forcing Direct HTTP for HTML: $url"
+			if [ -n "$cookie_header" ]; then
+				response=$(_req "$url" - -H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" -H "Cookie: $cookie_header" 2>/dev/null) || response=""
+			else
+				response=$(req "$url" - 2>/dev/null) || response=""
+			fi
+			;;
+		flaresolverr)
+			pr "APKMirror validation: forcing FlareSolverr for HTML: $url"
+			_apkmirror_flaresolverr_get "$url" || return 1
+			response=$APKMIRROR_RESPONSE
+			;;
+		cfb)
+			pr "APKMirror validation: forcing CloudflareBypassForScraping for HTML: $url"
+			_apkmirror_cloudflarebypass_get "$url" || return 1
+			response=$APKMIRROR_RESPONSE
+			;;
+		http|translate|relay)
+			local relay_html helper_mode=$test_method
+			[ "$helper_mode" = relay ] && helper_mode=html
+			relay_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+			pr "APKMirror validation: forcing APKMirror HTTP fallback ($test_method): $url"
+			if ! python3 scripts/apkmirror_http_fallback.py "$helper_mode" "$url" "$relay_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" || [ ! -s "$relay_html" ]; then
+				rm -f "$relay_html"
+				return 1
+			fi
+			response=$(cat "$relay_html")
+			rm -f "$relay_html"
+			;;
+		cloakbrowser)
+			local browser_html
+			browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+			pr "APKMirror validation: forcing CloakBrowser for HTML: $url"
+			if ! python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" || [ ! -s "$browser_html" ]; then rm -f "$browser_html"; return 1; fi
+			response=$(cat "$browser_html")
+			rm -f "$browser_html"
+			;;
+		auto)
+			# 1. Direct HTTP, reusing an existing session when available.
+			if [ -n "$cookie_header" ]; then
+				response=$(_req "$url" - -H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" -H "Cookie: $cookie_header" 2>/dev/null) || response=""
+			else
+				response=$(req "$url" - 2>/dev/null) || response=""
+			fi
+			if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then
+				APKMIRROR_LAST_RESPONSE=$response
+				_apkmirror_is_hard_block_html "$response" && APKMIRROR_HARD_BLOCK=1
+				response=""
+			fi
+			# 2-3. curl_cffi then CloudScraper, deliberately without Translate.
+			if [ -z "$response" ] && command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
+				tmp=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+				wpr "Direct HTTP failed; trying curl_cffi and CloudScraper: $url"
+				if python3 scripts/apkmirror_http_fallback.py http "$url" "$tmp" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" && [ -s "$tmp" ] && ! _apkmirror_is_challenge_html "$(cat "$tmp")"; then
+					response=$(cat "$tmp")
+					pr "APKMirror curl_cffi/CloudScraper fallback returned a usable page." >&2
+				fi
+				rm -f "$tmp"
+			fi
+			# 4. FlareSolverr.
+			if [ -z "$response" ]; then
+				wpr "curl_cffi/CloudScraper failed; trying FlareSolverr: $url"
+				if _apkmirror_flaresolverr_get "$url"; then response=$APKMIRROR_RESPONSE; fi
+			fi
+			# 5. CloudflareBypassForScraping.
+			if [ -z "$response" ]; then
+				wpr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
+				if _apkmirror_cloudflarebypass_get "$url"; then response=$APKMIRROR_RESPONSE; fi
+			fi
+			# 6. Google Translate relay.
+			if [ -z "$response" ] && command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
+				tmp=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+				wpr "HTTP solvers failed; trying Google Translate relay: $url"
+				if python3 scripts/apkmirror_http_fallback.py translate "$url" "$tmp" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" && [ -s "$tmp" ] && ! _apkmirror_is_challenge_html "$(cat "$tmp")"; then
+					response=$(cat "$tmp")
+					pr "Google Translate relay returned a usable APKMirror page." >&2
+				fi
+				rm -f "$tmp"
+			fi
+			# 7. CloakBrowser is the final page fallback.
+			if [ -z "$response" ]; then
+				local browser_html
+				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+				wpr "All HTTP methods failed; trying CloakBrowser: $url"
+				if python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" && [ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
+					response=$(cat "$browser_html")
+					pr "CloakBrowser returned a usable APKMirror HTML page." >&2
+				fi
+				rm -f "$browser_html"
+			fi
+			;;
+		*)
+			epr "Invalid APKMIRROR_TEST_HTML_METHOD: $test_method"
+			return 2
+			;;
+	esac
+	if [ -z "$response" ] || _apkmirror_is_challenge_html "$response"; then
+		epr "APKMirror HTML method '$test_method' did not return a usable page: $url"
+		return 1
+	fi
+	_apkmirror_write_html "$response" "$output"
+}
+tmp"
 			if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_cloak_download.py" ] &&
 				python3 scripts/apkmirror_cloak_download.py download "$url" "$referer" "$browser_tmp" &&
 				_validate_download_file "$browser_tmp" "$output"; then

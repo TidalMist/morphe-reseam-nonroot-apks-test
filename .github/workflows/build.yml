@@ -19,21 +19,6 @@ on:
         required: false
         default: auto
 
-  push:
-    branches:
-      - jhc-sync-reseam
-    paths:
-      - 'build.sh'
-      - 'utils.sh'
-      - 'build-termux.sh'
-      - 'lib/**'
-      - 'scripts/**'
-      - '.github/workflows/**'
-      - 'CONFIG.md'
-      - 'config.toml'
-      - 'config.json'
-      - 'profiles/**'
-
   workflow_dispatch:
     inputs:
       publish:
@@ -45,7 +30,7 @@ on:
         description: Force one APKMirror HTML retrieval method
         type: choice
         required: true
-        default: flaresolverr
+        default: auto
         options:
           - auto
           - direct
@@ -97,6 +82,7 @@ jobs:
             reseam-prebuilts-${{ runner.os }}-
 
       - name: Install verified CloakBrowser fallback
+        if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'cloakbrowser' }}
         run: |
           python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1" curl_cffi==0.17.1 cloudscraper==1.2.71
           python -m playwright install-deps chromium
@@ -120,6 +106,7 @@ jobs:
           fi
 
       - name: Start FlareSolverr
+        if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'flaresolverr' }}
         run: |
           docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2
           for attempt in {1..30}; do
@@ -132,6 +119,7 @@ jobs:
           exit 1
 
       - name: Start CloudflareBypassForScraping
+        if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'cfb' }}
         continue-on-error: true
         run: |
           if ! docker run -d --name cloudflarebypass -p 127.0.0.1:8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest; then

@@ -92,20 +92,26 @@ def is_usable_html(source: str) -> bool:
     )
 
 
+CURL_CFFI_FINGERPRINTS = (
+    ("chrome136", USER_AGENT.replace("Chrome/131.0.0.0", "Chrome/136.0.0.0")),
+    ("chrome131", USER_AGENT),
+)
+
+
 def fetch_with_curl_cffi(url: str):
     from curl_cffi import requests as curl_requests
 
     last_error = None
-    for fingerprint in ("chrome", "chrome136", "chrome131"):
+    for fingerprint, user_agent in CURL_CFFI_FINGERPRINTS:
         session = None
         try:
             session = curl_requests.Session(impersonate=fingerprint)
-            response = session.get(url, headers={"User-Agent": USER_AGENT}, timeout=90)
+            response = session.get(url, headers={"User-Agent": user_agent}, timeout=90)
             if response.status_code == 200 and is_usable_html(response.text):
-                log(f"APKMirror HTTP fallback: curl_cffi ({fingerprint})")
-                return response.text, session.cookies, USER_AGENT
+                log(f"APKMirror HTTP fallback: curl_cffi ({fingerprint}, matching User-Agent)")
+                return response.text, session.cookies, user_agent
             last_error = RuntimeError(f"HTTP {response.status_code} or challenge page")
-        except Exception as error:  # transport/fingerprint failures are fallback conditions
+        except Exception as error:
             last_error = error
         if session is not None:
             session.close()
@@ -166,27 +172,41 @@ def write_session(cookies, user_agent: str, cookie_path: str, agent_path: str) -
         Path(agent_path).write_text(user_agent or USER_AGENT, encoding="utf-8")
 
 
-def fetch_html(url: str, output: str, cookie_path: str = "", agent_path: str = "") -> None:
+def _write_html(source: str, output: str) -> None:
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
+    Path(output).write_text(source, encoding="utf-8")
+
+
+def fetch_html_http(url: str, output: str, cookie_path: str = "", agent_path: str = "") -> None:
     failures = []
     for fetcher in (fetch_with_curl_cffi, fetch_with_cloudscraper):
         try:
             source, cookies, user_agent = fetcher(url)
             write_session(cookies, user_agent, cookie_path, agent_path)
-            Path(output).parent.mkdir(parents=True, exist_ok=True)
-            Path(output).write_text(source, encoding="utf-8")
+            _write_html(source, output)
             return
         except Exception as error:
             failures.append(str(error))
             print(f"APKMirror HTTP fallback: {error}", file=sys.stderr, flush=True)
-    # Translate relay does not establish an APKMirror browser session. Clear
-    # cookies from any earlier solver so a later binary request cannot reuse
-    # stale Cloudflare state with a mismatched user-agent.
+    raise RuntimeError("curl_cffi and cloudscraper failed: " + "; ".join(failures))
+
+
+def fetch_html_translate(url: str, output: str, cookie_path: str = "", agent_path: str = "") -> None:
+    # Translate does not establish an APKMirror browser session. Clear stale
+    # cookies so a later binary request cannot pair old cookies with a new UA.
     write_session([], USER_AGENT, cookie_path, agent_path)
     source = fetch_with_translate(url)
     if not is_usable_html(source):
         raise RuntimeError("Translate relay did not produce a usable APKMirror page")
-    Path(output).parent.mkdir(parents=True, exist_ok=True)
-    Path(output).write_text(source, encoding="utf-8")
+    _write_html(source, output)
+
+
+def fetch_html(url: str, output: str, cookie_path: str = "", agent_path: str = "") -> None:
+    try:
+        fetch_html_http(url, output, cookie_path, agent_path)
+    except Exception as error:
+        print(f"APKMirror HTTP fallback: {error}", file=sys.stderr, flush=True)
+        fetch_html_translate(url, output, cookie_path, agent_path)
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -241,13 +261,20 @@ def resolve_download(url: str) -> str:
 def main() -> int:
     try:
         args = sys.argv[1:]
-        if len(args) in (3, 5) and args[0] == "html":
-            fetch_html(args[1], args[2], *(args[3:] if len(args) == 5 else ("", "")))
+        if len(args) in (3, 5) and args[0] in ("html", "http", "translate"):
+            mode, url, output = args[:3]
+            cookie_path, agent_path = args[3:] if len(args) == 5 else ("", "")
+            if mode == "http":
+                fetch_html_http(url, output, cookie_path, agent_path)
+            elif mode == "translate":
+                fetch_html_translate(url, output, cookie_path, agent_path)
+            else:
+                fetch_html(url, output, cookie_path, agent_path)
         elif len(args) == 2 and args[0] == "resolve":
             resolve_download(args[1])
         else:
             print(
-                "usage: apkmirror_http_fallback.py html URL OUTPUT [COOKIE_FILE USER_AGENT_FILE]\n"
+                "usage: apkmirror_http_fallback.py {html|http|translate} URL OUTPUT [COOKIE_FILE USER_AGENT_FILE]\n"
                 "   or: apkmirror_http_fallback.py resolve APKMIRROR_DOWNLOAD_URL",
                 file=sys.stderr,
             )
