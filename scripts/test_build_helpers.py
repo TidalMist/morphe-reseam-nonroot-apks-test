@@ -262,6 +262,37 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_apkmirror_forced_curl_cffi_and_cloudscraper_are_individual(self) -> None:
+        result = self._utils_bash(
+            """python3() {
+                [[ "$1" == scripts/apkmirror_http_fallback.py ]] || return 2
+                case "$2" in
+                    curl_cffi)
+                        printf '%s' '<html><title>APKMirror</title><body>curl_cffi returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
+                        printf 'curl-cookie=ok' > "$5"
+                        printf 'Mozilla/5.0 curl' > "$6"
+                        ;;
+                    cloudscraper)
+                        printf '%s' '<html><title>APKMirror</title><body>CloudScraper returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
+                        printf 'scraper-cookie=ok' > "$5"
+                        printf 'Mozilla/5.0 scraper' > "$6"
+                        ;;
+                    *) return 2;;
+                esac
+            }
+            APKMIRROR_TEST_HTML_METHOD=curl_cffi
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html><title>APKMirror</title><body>curl_cffi returned a complete APKMirror application page for this regression test.</body></html>' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'curl-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 curl' ]]
+            APKMIRROR_TEST_HTML_METHOD=cloudscraper
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html><title>APKMirror</title><body>CloudScraper returned a complete APKMirror application page for this regression test.</body></html>' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'scraper-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 scraper' ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_apkmirror_forced_relay_uses_helper_and_saves_session(self) -> None:
         result = self._utils_bash(
             """python3() {

@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from apkmirror_http_fallback import (  # noqa: E402
     CURL_CFFI_FINGERPRINTS,
+    fetch_html_cloudscraper,
+    fetch_html_curl_cffi,
     is_usable_html,
     log,
     rewrite_translated_links,
@@ -19,6 +23,32 @@ from apkmirror_http_fallback import (  # noqa: E402
 
 
 class APKMirrorTranslateRelayTests(unittest.TestCase):
+    def test_forced_curl_cffi_transport_writes_its_page_and_session(self) -> None:
+        source = "<html><title>APKMirror</title><body>" + ("curl_cffi page " * 8) + "</body></html>"
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "page.html"
+            cookies = Path(temp) / "cookies.txt"
+            agent = Path(temp) / "agent.txt"
+            with patch("apkmirror_http_fallback.fetch_with_curl_cffi", return_value=(source, [], "UA curl")) as fetcher:
+                fetch_html_curl_cffi("https://www.apkmirror.com/test", str(output), str(cookies), str(agent))
+            fetcher.assert_called_once_with("https://www.apkmirror.com/test")
+            self.assertEqual(output.read_text(encoding="utf-8"), source)
+            self.assertEqual(cookies.read_text(encoding="utf-8"), "")
+            self.assertEqual(agent.read_text(encoding="utf-8"), "UA curl")
+
+    def test_forced_cloudscraper_transport_writes_its_page_and_session(self) -> None:
+        source = "<html><title>APKMirror</title><body>" + ("cloudscraper page " * 8) + "</body></html>"
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "page.html"
+            cookies = Path(temp) / "cookies.txt"
+            agent = Path(temp) / "agent.txt"
+            with patch("apkmirror_http_fallback.fetch_with_cloudscraper", return_value=(source, [], "UA scraper")) as fetcher:
+                fetch_html_cloudscraper("https://www.apkmirror.com/test", str(output), str(cookies), str(agent))
+            fetcher.assert_called_once_with("https://www.apkmirror.com/test")
+            self.assertEqual(output.read_text(encoding="utf-8"), source)
+            self.assertEqual(cookies.read_text(encoding="utf-8"), "")
+            self.assertEqual(agent.read_text(encoding="utf-8"), "UA scraper")
+
     def test_curl_cffi_user_agents_match_tls_fingerprints(self) -> None:
         agents = dict(CURL_CFFI_FINGERPRINTS)
         self.assertEqual(list(agents), ["chrome152", "chrome151", "chrome136", "chrome131"])

@@ -600,7 +600,7 @@ apkmirror_req() {
 			_apkmirror_cloudflarebypass_get "$url" || return 1
 			response=$APKMIRROR_RESPONSE
 			;;
-		http|translate|relay)
+		http|curl_cffi|cloudscraper|translate|relay)
 			local relay_html helper_mode=$test_method
 			[ "$helper_mode" = relay ] && helper_mode=html
 			relay_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1

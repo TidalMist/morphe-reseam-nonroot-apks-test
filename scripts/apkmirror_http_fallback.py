@@ -179,13 +179,27 @@ def _write_html(source: str, output: str) -> None:
     Path(output).write_text(source, encoding="utf-8")
 
 
+def _fetch_html_with_transport(fetcher, url: str, output: str, cookie_path: str, agent_path: str) -> None:
+    source, cookies, user_agent = fetcher(url)
+    if not is_usable_html(source):
+        raise RuntimeError("The selected HTTP transport did not return a usable APKMirror page")
+    write_session(cookies, user_agent, cookie_path, agent_path)
+    _write_html(source, output)
+
+
+def fetch_html_curl_cffi(url: str, output: str, cookie_path: str = "", agent_path: str = "") -> None:
+    _fetch_html_with_transport(fetch_with_curl_cffi, url, output, cookie_path, agent_path)
+
+
+def fetch_html_cloudscraper(url: str, output: str, cookie_path: str = "", agent_path: str = "") -> None:
+    _fetch_html_with_transport(fetch_with_cloudscraper, url, output, cookie_path, agent_path)
+
+
 def fetch_html_http(url: str, output: str, cookie_path: str = "", agent_path: str = "") -> None:
     failures = []
     for fetcher in (fetch_with_curl_cffi, fetch_with_cloudscraper):
         try:
-            source, cookies, user_agent = fetcher(url)
-            write_session(cookies, user_agent, cookie_path, agent_path)
-            _write_html(source, output)
+            _fetch_html_with_transport(fetcher, url, output, cookie_path, agent_path)
             return
         except Exception as error:
             failures.append(str(error))
@@ -263,11 +277,15 @@ def resolve_download(url: str) -> str:
 def main() -> int:
     try:
         args = sys.argv[1:]
-        if len(args) in (3, 5) and args[0] in ("html", "http", "translate"):
+        if len(args) in (3, 5) and args[0] in ("html", "http", "curl_cffi", "cloudscraper", "translate"):
             mode, url, output = args[:3]
             cookie_path, agent_path = args[3:] if len(args) == 5 else ("", "")
             if mode == "http":
                 fetch_html_http(url, output, cookie_path, agent_path)
+            elif mode == "curl_cffi":
+                fetch_html_curl_cffi(url, output, cookie_path, agent_path)
+            elif mode == "cloudscraper":
+                fetch_html_cloudscraper(url, output, cookie_path, agent_path)
             elif mode == "translate":
                 fetch_html_translate(url, output, cookie_path, agent_path)
             else:
@@ -276,7 +294,7 @@ def main() -> int:
             resolve_download(args[1])
         else:
             print(
-                "usage: apkmirror_http_fallback.py {html|http|translate} URL OUTPUT [COOKIE_FILE USER_AGENT_FILE]\n"
+                "usage: apkmirror_http_fallback.py {html|http|curl_cffi|cloudscraper|translate} URL OUTPUT [COOKIE_FILE USER_AGENT_FILE]\n"
                 "   or: apkmirror_http_fallback.py resolve APKMIRROR_DOWNLOAD_URL",
                 file=sys.stderr,
             )
