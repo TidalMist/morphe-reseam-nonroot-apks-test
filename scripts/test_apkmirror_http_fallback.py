@@ -21,9 +21,12 @@ from apkmirror_http_fallback import (  # noqa: E402
 class APKMirrorTranslateRelayTests(unittest.TestCase):
     def test_curl_cffi_user_agents_match_tls_fingerprints(self) -> None:
         agents = dict(CURL_CFFI_FINGERPRINTS)
+        self.assertEqual(list(agents), ["chrome152", "chrome151", "chrome136", "chrome131"])
+        self.assertIn("Chrome/152.", agents["chrome152"])
+        self.assertIn("Chrome/151.", agents["chrome151"])
         self.assertIn("Chrome/136.", agents["chrome136"])
         self.assertIn("Chrome/131.", agents["chrome131"])
-        self.assertNotEqual(agents["chrome136"], agents["chrome131"])
+        self.assertNotEqual(agents["chrome152"], agents["chrome151"])
 
     def test_apkmirror_url_is_translated_without_losing_existing_query(self) -> None:
         result = translate_url("https://www.apkmirror.com/download.php?id=123&key=abc")

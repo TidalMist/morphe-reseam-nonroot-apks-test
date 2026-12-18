@@ -93,6 +93,8 @@ def is_usable_html(source: str) -> bool:
 
 
 CURL_CFFI_FINGERPRINTS = (
+    ("chrome152", USER_AGENT.replace("Chrome/131.0.0.0", "Chrome/152.0.0.0")),
+    ("chrome151", USER_AGENT.replace("Chrome/131.0.0.0", "Chrome/151.0.0.0")),
     ("chrome136", USER_AGENT.replace("Chrome/131.0.0.0", "Chrome/136.0.0.0")),
     ("chrome131", USER_AGENT),
 )
