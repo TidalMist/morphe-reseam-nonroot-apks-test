@@ -1026,10 +1026,16 @@ apkmirror_apk_download_blocked() {
 	grep -Eiq 'cannot offer a direct APK download|direct APK download[^[:alnum:]]*(is )?not available|direct download[^[:alnum:]]*(is )?not available' <<<"$1"
 }
 
+_apkmirror_is_site_url() {
+	local url=${1,,}
+	[[ "$url" =~ ^https://([a-z0-9-]+\\.)*apkmirror\\.com/ ]]
+}
+
 apkmirror_download_button() {
 	local page_html=$1 artifact_type=$2 href
 	while IFS= read -r href; do
 		[ -n "$href" ] || continue
+		_apkmirror_is_site_url "$href" || continue
 		case "$artifact_type:$href" in
 			APK:*forcebaseapk*) printf '%s\n' "$href"; return 0 ;;
 			BUNDLE:*) [[ "$href" == *forcebaseapk* ]] || { printf '%s\n' "$href"; return 0; } ;;
@@ -1040,11 +1046,11 @@ apkmirror_download_button() {
 	# This fallback applies to both APK and BUNDLE; final bytes are validated later.
 	if [ "$artifact_type" != "DIRECT" ]; then
 		href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1)
-		if [ -n "$href" ]; then printf '%s\n' "$href"; return 0; fi
+		if [ -n "$href" ] && _apkmirror_is_site_url "$href"; then printf '%s\n' "$href"; return 0; fi
 	fi
 	if [ "$artifact_type" = "DIRECT" ]; then
 		href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1)
-		[ -n "$href" ] || return 1
+		[ -n "$href" ] && _apkmirror_is_site_url "$href" || return 1
 		printf '%s\n' "$href"
 		return 0
 	fi
@@ -1064,7 +1070,7 @@ apkmirror_final_download_url() {
 	if [ -z "$href" ]; then
 		href=$(grep -oP '<a\b(?=[^>]*\brel=["\x27]nofollow["\x27])[^>]*\bhref=["\x27]\K[^"\x27]+' <<<"$page_html" | head -1)
 	fi
-	[ -n "$href" ] || return 1
+	[ -n "$href" ] && _apkmirror_is_site_url "$href" || return 1
 	printf '%s\n' "${href//&amp;/&}"
 }
 

@@ -473,6 +473,17 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_apkmirror_intermediate_and_download_urls_are_site_scoped(self) -> None:
+        result = self._utils_bash(
+            """_apkmirror_is_site_url 'https://www.apkmirror.com/download.php?id=1'
+            _apkmirror_is_site_url 'https://apkmirror.com/apk/test/'
+            ! _apkmirror_is_site_url 'http://www.apkmirror.com/download.php?id=1'
+            ! _apkmirror_is_site_url 'https://apkmirror.com.attacker.invalid/file'
+            ! _apkmirror_is_site_url 'https://user@www.apkmirror.com/file'
+            ! _apkmirror_is_site_url 'https://www.apkmirror.com:8443/file'"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_apkmirror_html_validator_rejects_unrelated_page_mentions(self) -> None:
         result = self._utils_bash(
             """! _apkmirror_is_usable_html '<html><head><title>Proxy error</title></head><body>This proxy could not reach APKMirror and returned an error page.</body></html>'"""
