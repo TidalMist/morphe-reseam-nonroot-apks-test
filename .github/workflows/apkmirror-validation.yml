@@ -62,7 +62,7 @@ jobs:
 
       - name: Install APKMirror HTTP fallbacks
         if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'curl_cffi' || inputs.apkmirror_html_method == 'cloudscraper' || inputs.apkmirror_html_method == 'http' || inputs.apkmirror_html_method == 'relay' }}
-        continue-on-error: true
+        continue-on-error: ${{ inputs.apkmirror_html_method == 'auto' }}
         run: |
           python -m pip install --disable-pip-version-check --no-cache-dir curl_cffi==0.17.1 cloudscraper==1.2.71
 
@@ -82,7 +82,7 @@ jobs:
 
       - name: Start FlareSolverr
         if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'flaresolverr' }}
-        continue-on-error: true
+        continue-on-error: ${{ inputs.apkmirror_html_method == 'auto' }}
         run: |
           if ! docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2; then
             echo "::warning::Could not start FlareSolverr; the remaining APKMirror fallbacks will still be tried."
@@ -97,7 +97,7 @@ jobs:
 
       - name: Start CloudflareBypassForScraping
         if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'cfb' }}
-        continue-on-error: true
+        continue-on-error: ${{ inputs.apkmirror_html_method == 'auto' }}
         run: |
           if ! docker run -d --name cloudflarebypass -p 127.0.0.1:8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest; then
             echo "::warning::Could not start CFB; its forced test will fail, but other methods remain available."
