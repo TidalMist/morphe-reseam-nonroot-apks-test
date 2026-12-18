@@ -467,6 +467,31 @@ _apkmirror_is_usable_html() {
 	! _apkmirror_is_challenge_html "$source"
 }
 
+# Replace the paired browser identity files only after both new values are staged.
+_apkmirror_write_session() {
+	local cookies=$1 user_agent=$2 session_dir=${TEMP_DIR:-/tmp}
+	local cookie_tmp agent_tmp
+	mkdir -p "$session_dir" || return 1
+	cookie_tmp=$(mktemp "$session_dir/.apkmirror-cookies.XXXXXX") || return 1
+	agent_tmp=$(mktemp "$session_dir/.apkmirror-user-agent.XXXXXX") || {
+		rm -f "$cookie_tmp"
+		return 1
+	}
+	if ! printf '%s' "$cookies" > "$cookie_tmp" ||
+		! printf '%s' "$user_agent" > "$agent_tmp"; then
+		rm -f "$cookie_tmp" "$agent_tmp"
+		return 1
+	fi
+	if ! mv -f "$cookie_tmp" "$session_dir/apkmirror-cookies.txt"; then
+		rm -f "$cookie_tmp" "$agent_tmp"
+		return 1
+	fi
+	if ! mv -f "$agent_tmp" "$session_dir/apkmirror-user-agent.txt"; then
+		rm -f "$agent_tmp"
+		return 1
+	fi
+}
+
 _apkmirror_flaresolverr_get() {
 	local url=$1 endpoint response status html cookies user_agent attempt
 	endpoint=${APKMIRROR_FLARESOLVERR_URL:-http://127.0.0.1:8191/v1}
@@ -490,9 +515,7 @@ _apkmirror_flaresolverr_get() {
 				wpr "FlareSolverr returned HTML without a complete APKMirror cookie/User-Agent session."
 				continue
 			fi
-			mkdir -p "$session_dir"
-			printf '%s' "$cookies" > "$session_dir/apkmirror-cookies.txt"
-			printf '%s' "$user_agent" > "$session_dir/apkmirror-user-agent.txt"
+			_apkmirror_write_session "$cookies" "$user_agent" || return 1
 			APKMIRROR_RESPONSE=$html
 			pr "FlareSolverr returned a non-challenge APKMirror page (attempt $attempt/3)." >&2
 			return 0
@@ -558,8 +581,7 @@ _apkmirror_cloudflarebypass_get() {
 		wpr "CloudflareBypassForScraping /html and /cookies returned different User-Agents; refusing a mismatched session."
 		return 1
 	fi
-	printf '%s' "$cookies" > "$session_dir/apkmirror-cookies.txt"
-	printf '%s' "$user_agent" > "$session_dir/apkmirror-user-agent.txt"
+	_apkmirror_write_session "$cookies" "$user_agent" || return 1
 	APKMIRROR_RESPONSE=$html
 }
 
