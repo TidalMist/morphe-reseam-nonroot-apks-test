@@ -39,6 +39,7 @@ class APKMirrorVariantRankingTests(unittest.TestCase):
             "https://www.apkmirror.com.attacker.invalid/file",
             "https://user@www.apkmirror.com/file",
             "https://www.apkmirror.com:8443/file",
+            "https://www.apkmirror.com/",
         ):
             with self.subTest(href=href):
                 self.assertIsNone(resolve_apkmirror_url(href))

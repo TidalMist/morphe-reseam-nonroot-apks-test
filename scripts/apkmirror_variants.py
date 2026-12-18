@@ -28,6 +28,7 @@ def resolve_apkmirror_url(href: str) -> str | None:
     if (
         parsed.scheme != "https"
         or parsed.hostname not in ("www.apkmirror.com", "apkmirror.com")
+        or not parsed.path.startswith("/apk/")
         or parsed.username is not None
         or parsed.password is not None
         or port not in (None, 443)
