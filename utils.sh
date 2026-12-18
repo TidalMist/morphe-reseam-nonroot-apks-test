@@ -448,18 +448,18 @@ req() {
 # Run each external APKMirror helper under a wall-clock deadline.
 # requests connect/read timeouts do not bound CloudScraper's internal retries.
 _apkmirror_run_python() {
-\tlocal deadline=$1 status
-\tshift
-\tif ! command -v timeout >/dev/null 2>&1; then
-\t\tepr "GNU timeout is required to enforce APKMirror helper deadlines."
-\t\treturn 127
-\tfi
-\ttimeout --signal=TERM --kill-after=5s "${deadline}s" python3 "$@"
-\tstatus=$?
-\tif [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-\t\tepr "APKMirror helper exceeded its ${deadline}s absolute deadline: ${1:-unknown command}"
-\tfi
-\treturn "$status"
+	local deadline=$1 status
+	shift
+	if ! command -v timeout >/dev/null 2>&1; then
+		epr "GNU timeout is required to enforce APKMirror helper deadlines."
+		return 127
+	fi
+	timeout --signal=TERM --kill-after=5s "${deadline}s" python3 "$@"
+	status=$?
+	if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+		epr "APKMirror helper exceeded its ${deadline}s absolute deadline: ${1:-unknown command}"
+	fi
+	return "$status"
 }
 
 # APKMirror may challenge GitHub-hosted runners. Use FlareSolverr only after a
@@ -1387,7 +1387,7 @@ patch_apk() {
 			epr "No Reseam bundles were found in metadata: $metadata_file"
 			return 1
 		fi
-		while IFS=$'\t' read -r bundle_path trust_key; do
+		while IFS=$'	' read -r bundle_path trust_key; do
 			[ -n "$bundle_path" ] || continue
 			if [ ! -s "$bundle_path" ] || [ -z "$trust_key" ]; then
 				epr "Reseam bundle metadata contains a missing bundle or trust key."
@@ -2049,7 +2049,7 @@ build_rv() {
 	done
 }
 
-list_args() { tr -d '\t\r' <<<"$1" | tr -s ' ' | sed 's/" "/"\n"/g' | sed 's/\([^"]\)"\([^"]\)/\1'\''\2/g' | grep -v '^$' || :; }
+list_args() { tr -d '	\r' <<<"$1" | tr -s ' ' | sed 's/" "/"\n"/g' | sed 's/\([^"]\)"\([^"]\)/\1'\''\2/g' | grep -v '^$' || :; }
 join_args() { list_args "$1" | sed "s/^/${2} /" | paste -sd " " - || :; }
 
 module_config() {
