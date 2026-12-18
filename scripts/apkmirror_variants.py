@@ -2,7 +2,7 @@
 """Select APKMirror variants by artifact type, ABI, minimum Android and density."""
 from html.parser import HTMLParser
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 BASE = "https://www.apkmirror.com"
 MINAPI_UNRANKED = 999999
@@ -15,6 +15,25 @@ NON_STOCK_VARIANT_RE = re.compile(
 def is_stock_variant(row_text: str, href: str) -> bool:
     """Reject APKMirror variants that are not the stock stable app release."""
     return NON_STOCK_VARIANT_RE.search(f"{row_text} {href}") is None
+
+
+def resolve_apkmirror_url(href: str) -> str | None:
+    """Resolve a variant link only when it remains on the HTTPS APKMirror site."""
+    resolved = urljoin(BASE, href)
+    try:
+        parsed = urlsplit(resolved)
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname not in ("www.apkmirror.com", "apkmirror.com")
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in (None, 443)
+    ):
+        return None
+    return resolved
 
 
 class VariantParser(HTMLParser):
@@ -164,11 +183,12 @@ def main():
         arch = arch_score(arch_text, requested_arch)
         density = density_score(density_text, requested_dpi)
         min_api = min_api_rank(min_api_text)
-        if arch >= 0 and density > 0:
+        variant_url = resolve_apkmirror_url(href)
+        if arch >= 0 and density > 0 and variant_url:
             # Prefer the lowest minimum Android version first, then the most
             # specific ABI and density match, preserving APKMirror table order
             # only as the final tie-breaker.
-            candidates.append(((min_api, -arch, -density, -index), urljoin(BASE, href)))
+            candidates.append(((min_api, -arch, -density, -index), variant_url)
     if not candidates:
         print(
             "APKMirror variant selection failed: "

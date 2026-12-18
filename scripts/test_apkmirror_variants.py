@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from apkmirror_variants import MINAPI_UNRANKED, arch_score, is_stock_variant, min_api_rank  # noqa: E402
+from apkmirror_variants import MINAPI_UNRANKED, arch_score, is_stock_variant, min_api_rank, resolve_apkmirror_url  # noqa: E402
 
 
 class APKMirrorVariantRankingTests(unittest.TestCase):
@@ -23,6 +23,25 @@ class APKMirrorVariantRankingTests(unittest.TestCase):
     def test_specific_arch_prefers_exact_over_multi_abi_and_universal(self) -> None:
         self.assertGreater(arch_score("arm64-v8a", "arm64-v8a"), arch_score("arm64-v8a + armeabi-v7a", "arm64-v8a"))
         self.assertGreater(arch_score("arm64-v8a + armeabi-v7a", "arm64-v8a"), arch_score("universal", "arm64-v8a"))
+
+    def test_variant_links_must_resolve_to_https_apkmirror_hosts(self) -> None:
+        self.assertEqual(
+            resolve_apkmirror_url("/apk/google-inc/youtube/"),
+            "https://www.apkmirror.com/apk/google-inc/youtube/",
+        )
+        self.assertEqual(
+            resolve_apkmirror_url("https://apkmirror.com/apk/google-inc/youtube/"),
+            "https://apkmirror.com/apk/google-inc/youtube/",
+        )
+        for href in (
+            "http://www.apkmirror.com/apk/test/",
+            "//attacker.invalid/file",
+            "https://www.apkmirror.com.attacker.invalid/file",
+            "https://user@www.apkmirror.com/file",
+            "https://www.apkmirror.com:8443/file",
+        ):
+            with self.subTest(href=href):
+                self.assertIsNone(resolve_apkmirror_url(href))
 
     def test_non_stock_variants_are_excluded(self) -> None:
         for marker in ("extended", "secondary", "beta", "alpha", "lite"):
