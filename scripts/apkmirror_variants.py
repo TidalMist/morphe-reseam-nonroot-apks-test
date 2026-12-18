@@ -188,7 +188,7 @@ def main():
             # Prefer the lowest minimum Android version first, then the most
             # specific ABI and density match, preserving APKMirror table order
             # only as the final tie-breaker.
-            candidates.append(((min_api, -arch, -density, -index), variant_url)
+            candidates.append(((min_api, -arch, -density, -index), variant_url))
     if not candidates:
         print(
             "APKMirror variant selection failed: "
