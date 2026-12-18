@@ -409,6 +409,17 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_apkmirror_solver_session_files_are_staged_and_replaced(self) -> None:
+        result = self._utils_bash(
+            """printf 'old-cookie' > "$TEMP_DIR/apkmirror-cookies.txt"
+            printf 'old-agent' > "$TEMP_DIR/apkmirror-user-agent.txt"
+            _apkmirror_write_session 'fresh-cookie=ok' 'Mozilla/5.0 fresh' || exit 1
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'fresh-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 fresh' ]]
+            [[ -z "$(find "$TEMP_DIR" -maxdepth 1 -name '.apkmirror-*' -print -quit)" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_apkmirror_precedes_archive_in_source_order(self) -> None:
         utils = (ROOT / "utils.sh").read_text(encoding="utf-8")
         match = re.search(r"(?m)^DL_SRCS=\(([^)]*)\)", utils)
