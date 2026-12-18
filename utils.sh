@@ -463,7 +463,7 @@ _apkmirror_is_hard_block_html() {
 _apkmirror_is_usable_html() {
 	local source=$1
 	[ "${#source}" -ge 80 ] || return 1
-	LC_ALL=C grep -Eiq 'apkmirror' <<<"$source" || return 1
+	LC_ALL=C grep -Eiq '<title[^>]*>[^<]*apkmirror|<link[^>]+canonical[^>]+apkmirror[.]com' <<<"$source" || return 1
 	! _apkmirror_is_challenge_html "$source"
 }
 

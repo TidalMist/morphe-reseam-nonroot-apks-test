@@ -409,6 +409,12 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_apkmirror_html_validator_rejects_unrelated_page_mentions(self) -> None:
+        result = self._utils_bash(
+            """! _apkmirror_is_usable_html '<html><head><title>Proxy error</title></head><body>This proxy could not reach APKMirror and returned an error page.</body></html>'"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_apkmirror_solver_session_files_are_staged_and_replaced(self) -> None:
         result = self._utils_bash(
             """printf 'old-cookie' > "$TEMP_DIR/apkmirror-cookies.txt"
