@@ -110,12 +110,17 @@ jobs:
           python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1"
           python -m playwright install-deps chromium
 
-      - name: Validate shell syntax
+      - name: Validate shell syntax and Python syntax
         run: |
           for script in utils.sh build.sh lib/*.sh; do
             bash -n "$script"
           done
-          python -m py_compile scripts/apkmirror_cloak_download.py scripts/apkmirror_http_fallback.py
+          python -m py_compile scripts/*.py
+
+      - name: Run APKMirror and build regression tests
+        run: |
+          python -m unittest discover -s scripts -p 'test_*.py' -v
+          bash scripts/test_download_validation.sh
 
       - name: Update config
         if: ${{ inputs.from_ci }}

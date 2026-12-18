@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -408,13 +409,21 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_config_places_apkmirror_after_archive_in_every_profile(self) -> None:
+    def test_apkmirror_precedes_archive_in_source_order(self) -> None:
+        utils = (ROOT / "utils.sh").read_text(encoding="utf-8")
+        match = re.search(r"(?m)^DL_SRCS=\(([^)]*)\)", utils)
+        self.assertIsNotNone(match, "utils.sh must declare the source priority")
+        source_order = shlex.split(match.group(1))
+        self.assertIn("apkmirror", source_order)
+        self.assertIn("archive", source_order)
+        self.assertLess(source_order.index("apkmirror"), source_order.index("archive"))
+
         content = (ROOT / "config.toml").read_text(encoding="utf-8")
         profiles = re.split(r"(?m)(?=^\[[^\]]+\]\s*$)", content)
         for profile in profiles:
             if "archive-dlurl" not in profile or "apkmirror-dlurl" not in profile:
                 continue
-            self.assertLess(profile.index("archive-dlurl"), profile.index("apkmirror-dlurl"))
+            self.assertLess(profile.index("apkmirror-dlurl"), profile.index("archive-dlurl"))
 
     def test_profile_names_preserve_config_declaration_order(self) -> None:
         toml_config = self.root / "ordered.toml"
