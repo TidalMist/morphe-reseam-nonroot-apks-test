@@ -8,7 +8,9 @@ verification remain in utils.sh.
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from cloakbrowser import launch
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -73,10 +75,30 @@ def wait_for_challenge_clear(page) -> None:
     )
 
 
+def _is_apkmirror_url(url: str) -> bool:
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (host == "apkmirror.com" or host.endswith(".apkmirror.com"))
+
+
+def _is_allowed_download_url(url: str) -> bool:
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (
+        host == "apkmirror.com"
+        or host.endswith(".apkmirror.com")
+        or (host.endswith(".r2.cloudflarestorage.com") and bool(host[:-len(".r2.cloudflarestorage.com")]))
+    )
+
+
 def validate_page(source: str, page) -> None:
+    if not _is_apkmirror_url(page.url):
+        raise RuntimeError(f"CloakBrowser navigated away from APKMirror: {page.url!r}")
     title = page.title()
     body = page.locator("body").inner_text(timeout=5_000)
     combined = f"{source} {title} {body}".lower()
+    if "apkmirror" not in combined:
+        raise RuntimeError(f"CloakBrowser page does not identify APKMirror; title={title!r}")
     if any(marker in combined for marker in BLOCK_MARKERS):
         raise RuntimeError(
             f"APKMirror explicitly blocked this CloakBrowser session; "
@@ -109,6 +131,8 @@ def write_session(page, cookie_path: str, agent_path: str) -> None:
 
 
 def fetch_html(url: str, output: Path, cookie_path: str = "", agent_path: str = "") -> None:
+    if not _is_apkmirror_url(url):
+        raise ValueError("CloakBrowser HTML mode accepts HTTPS APKMirror URLs only")
     browser = launch(args=BROWSER_ARGS)
     try:
         page = browser.new_page()
@@ -130,6 +154,10 @@ def fetch_html(url: str, output: Path, cookie_path: str = "", agent_path: str = 
 
 
 def download_file(url: str, referer: str, output: Path) -> None:
+    if not _is_allowed_download_url(url):
+        raise ValueError("CloakBrowser download URL must use HTTPS APKMirror or R2 CDN")
+    if not _is_apkmirror_url(referer):
+        raise ValueError("CloakBrowser download referer must be an HTTPS APKMirror URL")
     browser = launch(args=BROWSER_ARGS)
     partial = output.with_name(f".{output.name}.cloak.part")
     try:

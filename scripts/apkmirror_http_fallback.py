@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -85,9 +86,22 @@ def rewrite_translated_links(source: str) -> str:
 
 def is_usable_html(source: str) -> bool:
     lowered = source.lower()
+    has_html_document = "<html" in lowered or "<!doctype html" in lowered
+    identifies_apkmirror = (
+        bool(re.search(r"<title[^>]*>[^<]*apkmirror", lowered))
+        or bool(re.search(
+            r"<meta[^>]+(?:property|name)=[\"'](?:og:site_name|application-name)[\"'][^>]+content=[\"'][^\"']*apkmirror",
+            lowered,
+        ))
+        or bool(re.search(
+            r"<link[^>]+rel=[\"']canonical[\"'][^>]+href=[\"']https?://(?:www\\.)?apkmirror\\.com/",
+            lowered,
+        ))
+    )
     return (
         len(source.strip()) >= 80
-        and "apkmirror" in lowered
+        and has_html_document
+        and identifies_apkmirror
         and not any(marker in lowered for marker in CHALLENGE_MARKERS + BLOCK_MARKERS)
     )
 
@@ -110,13 +124,18 @@ def fetch_with_curl_cffi(url: str):
             session = curl_requests.Session(impersonate=fingerprint)
             response = session.get(url, headers={"User-Agent": user_agent}, timeout=90)
             if response.status_code == 200 and is_usable_html(response.text):
+                source = response.text
+                cookies = session.cookies
                 log(f"APKMirror HTTP fallback: curl_cffi ({fingerprint}, matching User-Agent)")
-                return response.text, session.cookies, user_agent
+                session.close()
+                session = None
+                return source, cookies, user_agent
             last_error = RuntimeError(f"HTTP {response.status_code} or challenge page")
         except Exception as error:
             last_error = error
-        if session is not None:
-            session.close()
+        finally:
+            if session is not None:
+                session.close()
     raise RuntimeError(f"curl_cffi failed: {last_error}")
 
 
@@ -127,12 +146,18 @@ def fetch_with_cloudscraper(url: str):
         session = cloudscraper.create_scraper(enable_stealth=True)
     except TypeError:
         session = cloudscraper.create_scraper()
-    session.headers.update({"User-Agent": USER_AGENT})
-    response = session.get(url, timeout=90)
-    if response.status_code != 200 or not is_usable_html(response.text):
-        raise RuntimeError(f"cloudscraper returned HTTP {response.status_code} or a challenge page")
-    log("APKMirror HTTP fallback: cloudscraper")
-    return response.text, session.cookies, session.headers.get("User-Agent", USER_AGENT)
+    try:
+        session.headers.update({"User-Agent": USER_AGENT})
+        response = session.get(url, timeout=90)
+        if response.status_code != 200 or not is_usable_html(response.text):
+            raise RuntimeError(f"cloudscraper returned HTTP {response.status_code} or a challenge page")
+        source = response.text
+        cookies = session.cookies
+        user_agent = session.headers.get("User-Agent", USER_AGENT)
+        log("APKMirror HTTP fallback: cloudscraper")
+        return source, cookies, user_agent
+    finally:
+        session.close()
 
 
 def fetch_with_translate(url: str) -> str:
@@ -166,12 +191,27 @@ def write_session(cookies, user_agent: str, cookie_path: str, agent_path: str) -
                 pairs.append(f"{cookie.name}={cookie.value}")
     except TypeError:
         pass
-    if cookie_path:
-        Path(cookie_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(cookie_path).write_text("; ".join(pairs), encoding="utf-8")
-    if agent_path:
-        Path(agent_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(agent_path).write_text(user_agent or USER_AGENT, encoding="utf-8")
+    staged = []
+    try:
+        for path, content in (
+            (cookie_path, "; ".join(pairs)),
+            (agent_path, user_agent or USER_AGENT),
+        ):
+            if not path:
+                continue
+            destination = Path(path)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=destination.parent,
+                prefix=f".{destination.name}.", delete=False,
+            ) as stream:
+                staged.append((Path(stream.name), destination))
+                stream.write(content)
+        for temporary, destination in staged:
+            temporary.replace(destination)
+    finally:
+        for temporary, _ in staged:
+            temporary.unlink(missing_ok=True)
 
 
 def _write_html(source: str, output: str) -> None:
