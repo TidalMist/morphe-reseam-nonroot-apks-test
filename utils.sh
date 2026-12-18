@@ -508,7 +508,6 @@ _apkmirror_flaresolverr_get() {
 		APKMIRROR_LAST_RESPONSE=$html
 		_apkmirror_is_hard_block_html "$html" && APKMIRROR_HARD_BLOCK=1
 		if [ "$status" = "ok" ] && _apkmirror_is_usable_html "$html"; then
-			local session_dir=${TEMP_DIR:-/tmp}
 			cookies=$(jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response")
 			user_agent=$(jq -r '.solution.userAgent // empty' <<<"$response")
 			if [ -z "$cookies" ] || [ -z "$user_agent" ]; then

@@ -8,17 +8,22 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+from types import SimpleNamespace
+import types
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from apkmirror_http_fallback import (  # noqa: E402
     CURL_CFFI_FINGERPRINTS,
     fetch_html_cloudscraper,
     fetch_html_curl_cffi,
+    fetch_with_cloudscraper,
+    fetch_with_curl_cffi,
     is_usable_html,
     log,
     rewrite_translated_links,
     translate_url,
     untranslate_url,
+    write_session,
 )
 
 
@@ -113,6 +118,75 @@ class APKMirrorTranslateRelayTests(unittest.TestCase):
             log("APKMirror HTTP fallback: curl_cffi")
         self.assertEqual(stdout.getvalue(), "")
         self.assertIn("APKMirror HTTP fallback: curl_cffi", stderr.getvalue())
+
+    def test_html_validator_rejects_unrelated_page_that_mentions_apkmirror(self) -> None:
+        source = (
+            "<html><head><title>Proxy error</title></head><body>"
+            "This proxy could not reach APKMirror and returned an error page."
+            "</body></html>"
+        )
+        self.assertFalse(is_usable_html(source))
+
+    def test_session_writer_filters_cookie_domains_and_stages_both_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            cookie_path = Path(temp) / "nested" / "cookies.txt"
+            agent_path = Path(temp) / "nested" / "agent.txt"
+            cookies = [
+                SimpleNamespace(domain=".apkmirror.com", name="cf_clearance", value="ok"),
+                SimpleNamespace(domain="www.apkmirror.com", name="session", value="valid"),
+                SimpleNamespace(domain=".attacker.invalid", name="bad", value="drop"),
+            ]
+            write_session(cookies, "Mozilla/5.0 test", str(cookie_path), str(agent_path))
+            self.assertEqual(cookie_path.read_text(encoding="utf-8"), "cf_clearance=ok; session=valid")
+            self.assertEqual(agent_path.read_text(encoding="utf-8"), "Mozilla/5.0 test")
+            self.assertFalse(list(Path(temp).rglob(".cookies.txt.*")))
+            self.assertFalse(list(Path(temp).rglob(".agent.txt.*")))
+
+    def test_cloudscraper_closes_session_after_success(self) -> None:
+        class FakeSession:
+            def __init__(self):
+                self.headers = {}
+                self.cookies = []
+                self.closed = False
+            def get(self, url, timeout):
+                return SimpleNamespace(status_code=200, text=(
+                    "<html><title>APKMirror</title><body>" + ("page " * 30) + "</body></html>"
+                ))
+            def close(self):
+                self.closed = True
+        session = FakeSession()
+        fake_module = SimpleNamespace(create_scraper=lambda **kwargs: session)
+        with patch.dict(sys.modules, {"cloudscraper": fake_module}):
+            source, cookies, user_agent = fetch_with_cloudscraper("https://www.apkmirror.com/test")
+        self.assertTrue(is_usable_html(source))
+        self.assertEqual(cookies, [])
+        self.assertTrue(user_agent)
+        self.assertTrue(session.closed)
+
+    def test_curl_cffi_closes_session_after_success(self) -> None:
+        class FakeSession:
+            def __init__(self, impersonate):
+                self.cookies = []
+                self.closed = False
+            def get(self, url, headers, timeout):
+                return SimpleNamespace(status_code=200, text=(
+                    "<html><title>APKMirror</title><body>" + ("page " * 30) + "</body></html>"
+                ))
+            def close(self):
+                self.closed = True
+        sessions = []
+        def create_session(impersonate):
+            session = FakeSession(impersonate)
+            sessions.append(session)
+            return session
+        fake_package = types.ModuleType("curl_cffi")
+        fake_package.requests = SimpleNamespace(Session=create_session)
+        with patch.dict(sys.modules, {"curl_cffi": fake_package}):
+            source, cookies, user_agent = fetch_with_curl_cffi("https://www.apkmirror.com/test")
+        self.assertTrue(is_usable_html(source))
+        self.assertEqual(cookies, [])
+        self.assertIn("Chrome/", user_agent)
+        self.assertTrue(sessions[0].closed)
 
 
 if __name__ == "__main__":
