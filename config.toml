@@ -26,7 +26,6 @@ pkg-name = "com.google.android.youtube"
 version = "auto"
 patches-source = "anddea/revanced-patches"
 reseam-bundles = ["anddea/revanced-patches", "TidalMist/reseam-settings-editor"]
-reseam-cli-version = "v1.4.1"
 patches-version = "dev"
 reseam-args = [
   "--option", "GmsCore support.gmsCoreVendorGroupId=app.revanced",
