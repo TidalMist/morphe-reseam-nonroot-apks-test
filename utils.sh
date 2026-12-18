@@ -5,7 +5,7 @@ CWD=$(pwd)
 TEMP_DIR="temp"
 BIN_DIR="bin"
 BUILD_DIR="build"
-DL_SRCS=("direct" "archive" "apkmirror")
+DL_SRCS=("direct" "apkmirror" "archive")
 
 if [ "${GH_TOKEN-}" ]; then
 	GH_HEADER="Authorization: token ${GH_TOKEN}"
@@ -459,6 +459,14 @@ _apkmirror_is_hard_block_html() {
 	LC_ALL=C grep -Eiq 'you are unable to access|sorry, you have been blocked|website owner to let them know' <<<"$1"
 }
 
+# Accept only a substantive APKMirror page; reject empty, unrelated and challenge HTML.
+_apkmirror_is_usable_html() {
+	local source=$1
+	[ "${#source}" -ge 80 ] || return 1
+	LC_ALL=C grep -Eiq 'apkmirror' <<<"$source" || return 1
+	! _apkmirror_is_challenge_html "$source"
+}
+
 _apkmirror_flaresolverr_get() {
 	local url=$1 endpoint response status html cookies user_agent attempt
 	endpoint=${APKMIRROR_FLARESOLVERR_URL:-http://127.0.0.1:8191/v1}
@@ -474,7 +482,7 @@ _apkmirror_flaresolverr_get() {
 		html=$(jq -r '.solution.response // empty' <<<"$response" 2>/dev/null)
 		APKMIRROR_LAST_RESPONSE=$html
 		_apkmirror_is_hard_block_html "$html" && APKMIRROR_HARD_BLOCK=1
-		if [ "$status" = "ok" ] && [ -n "$html" ] && ! _apkmirror_is_challenge_html "$html"; then
+		if [ "$status" = "ok" ] && _apkmirror_is_usable_html "$html"; then
 			local session_dir=${TEMP_DIR:-/tmp}
 			cookies=$(jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response")
 			user_agent=$(jq -r '.solution.userAgent // empty' <<<"$response")
@@ -506,26 +514,36 @@ _apkmirror_flaresolverr_get() {
 # the actual cookie values and matching user-agent from its /cookies endpoint.
 _apkmirror_cloudflarebypass_get() {
 	local url=$1 endpoint cookies_endpoint html cookie_response cookies user_agent
-	local session_dir=${TEMP_DIR:-/tmp}
+	local session_dir=${TEMP_DIR:-/tmp} headers_file html_file html_user_agent
 	endpoint=${APKMIRROR_CFB_URL:-http://127.0.0.1:8000/html}
 	cookies_endpoint=${APKMIRROR_CFB_COOKIES_URL:-"${endpoint%/html}/cookies"}
 	command -v jq >/dev/null 2>&1 || {
 		wpr "jq is required for the APKMirror CloudflareBypass fallback."
 		return 1
 	}
-	html=$(curl --connect-timeout 5 --max-time 180 -fsSG \
-		--data-urlencode "url=$url" "$endpoint" 2>/dev/null) || {
+	mkdir -p "$session_dir" || return 1
+	headers_file=$(mktemp "${session_dir}/apkmirror-cfb-headers.XXXXXX") || return 1
+	html_file=$(mktemp "${session_dir}/apkmirror-cfb-html.XXXXXX") || {
+		rm -f "$headers_file"
+		return 1
+	}
+	if ! curl --connect-timeout 5 --max-time 180 -fsSG \
+		--data-urlencode "url=$url" "$endpoint" -D "$headers_file" -o "$html_file" 2>/dev/null; then
+		rm -f "$headers_file" "$html_file"
 		wpr "CloudflareBypassForScraping could not fetch: $url"
 		return 1
-	}
-	[ -n "$html" ] || {
-		wpr "CloudflareBypassForScraping returned an empty response for: $url"
-		return 1
-	}
+	fi
+	html=$(cat "$html_file")
+	html_user_agent=$(grep -i '^x-cf-bypasser-user-agent:' "$headers_file" | tail -1 | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r')
+	rm -f "$headers_file" "$html_file"
 	APKMIRROR_LAST_RESPONSE=$html
 	_apkmirror_is_hard_block_html "$html" && APKMIRROR_HARD_BLOCK=1
-	if _apkmirror_is_challenge_html "$html"; then
-		wpr "CloudflareBypassForScraping returned a Cloudflare challenge page for: $url"
+	if ! _apkmirror_is_usable_html "$html"; then
+		wpr "CloudflareBypassForScraping returned an empty, unrelated or challenge page for: $url"
+		return 1
+	fi
+	if [ -z "$html_user_agent" ]; then
+		wpr "CloudflareBypassForScraping /html response did not expose its browser User-Agent."
 		return 1
 	fi
 	cookie_response=$(curl --connect-timeout 5 --max-time 180 -fsSG \
@@ -536,7 +554,10 @@ _apkmirror_cloudflarebypass_get() {
 	fi
 	cookies=$(jq -r '.cookies | to_entries | map("\(.key)=\(.value)") | join("; ")' <<<"$cookie_response")
 	user_agent=$(jq -r '.user_agent' <<<"$cookie_response")
-	mkdir -p "$session_dir"
+	if [ "$user_agent" != "$html_user_agent" ]; then
+		wpr "CloudflareBypassForScraping /html and /cookies returned different User-Agents; refusing a mismatched session."
+		return 1
+	fi
 	printf '%s' "$cookies" > "$session_dir/apkmirror-cookies.txt"
 	printf '%s' "$user_agent" > "$session_dir/apkmirror-user-agent.txt"
 	APKMIRROR_RESPONSE=$html
@@ -544,7 +565,7 @@ _apkmirror_cloudflarebypass_get() {
 
 _apkmirror_write_html() {
 	local response=$1 output=$2 tmp
-	if [ -z "$response" ] || _apkmirror_is_challenge_html "$response"; then return 1; fi
+	if ! _apkmirror_is_usable_html "$response"; then return 1; fi
 	if [ "$output" = "-" ]; then printf '%s\n' "$response"; return 0; fi
 	tmp=$(mktemp "$(dirname "$output")/tmp.$(basename "$output").XXXXXX") || return 1
 	if ! printf '%s' "$response" > "$tmp"; then rm -f "$tmp"; return 1; fi
@@ -606,7 +627,7 @@ apkmirror_req() {
 			else
 				response=$(req "$url" - 2>/dev/null) || response=""
 			fi
-			if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then
+			if [ -n "$response" ] && ! _apkmirror_is_usable_html "$response"; then
 				APKMIRROR_LAST_RESPONSE=$response
 				_apkmirror_is_hard_block_html "$response" && APKMIRROR_HARD_BLOCK=1
 				response=""
@@ -658,7 +679,7 @@ apkmirror_req() {
 			return 2
 			;;
 	esac
-	if [ -z "$response" ] || _apkmirror_is_challenge_html "$response"; then
+	if ! _apkmirror_is_usable_html "$response"; then
 		epr "APKMirror HTML method '$test_method' did not return a usable page: $url"
 		return 1
 	fi

@@ -208,11 +208,11 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
             """req() { return 22; }
             curl() {
                 cat <<'JSON'
-{"status":"ok","solution":{"response":"<html>solved</html>","cookies":[{"domain":".apkmirror.com","name":"cf_clearance","value":"token"}],"userAgent":"Mozilla/5.0 test"}}
+{"status":"ok","solution":{"response":"<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>","cookies":[{"domain":".apkmirror.com","name":"cf_clearance","value":"token"}],"userAgent":"Mozilla/5.0 test"}}
 JSON
             }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
-            [[ "$html" == '<html>solved</html>' ]]
+            [[ "$html" == '<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'cf_clearance=token' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 test' ]]"""
         )
@@ -223,11 +223,11 @@ JSON
             """GITHUB_REPOSITORY=test/repo
             req() { return 22; }
             _apkmirror_flaresolverr_get() {
-                APKMIRROR_RESPONSE='<html>solved</html>'
+                APKMIRROR_RESPONSE='<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>'
                 return 0
             }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
-            [[ "$html" == '<html>solved</html>' ]]"""
+            [[ "$html" == '<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>' ]]"""
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("::warning::", result.stderr)
@@ -239,13 +239,24 @@ JSON
             curl() {
                 case "$*" in
                     *127.0.0.1:8191*) return 22;;
-                    *127.0.0.1:8000/html*) printf '<html>cfb solved</html>';;
+                    *127.0.0.1:8000/html*)
+                        local headers_file="" html_file=""
+                        while [ "$#" -gt 0 ]; do
+                            case "$1" in
+                                -D) headers_file=$2; shift 2;;
+                                -o) html_file=$2; shift 2;;
+                                *) shift;;
+                            esac
+                        done
+                        printf 'HTTP/1.1 200 OK\\r\\nx-cf-bypasser-user-agent: Mozilla/5.0 CFB\\r\\n\\r\\n' > "$headers_file"
+                        printf '%s' '<html><title>APKMirror</title><body>CFB returned a complete APKMirror application page for this regression test.</body></html>' > "$html_file"
+                        ;;
                     *127.0.0.1:8000/cookies*) printf '{"cookies":{"cf_clearance":"cfb-token"},"user_agent":"Mozilla/5.0 CFB"}';;
                     *) return 1;;
                 esac
             }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
-            [[ "$html" == '<html>cfb solved</html>' ]]
+            [[ "$html" == '<html><title>APKMirror</title><body>CFB returned a complete APKMirror application page for this regression test.</body></html>' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'cf_clearance=cfb-token' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 CFB' ]]"""
         )
@@ -255,7 +266,7 @@ JSON
         result = self._utils_bash(
             """python3() {
                 [[ "$1" == scripts/apkmirror_http_fallback.py && "$2" == html ]] || return 2
-                printf '<html>APKMirror relay page</html>' > "$4"
+                printf '<html><title>APKMirror</title><body>Relay returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
                 printf 'relay-cookie=ok' > "$5"
                 printf 'Mozilla/5.0 relay' > "$6"
             }
