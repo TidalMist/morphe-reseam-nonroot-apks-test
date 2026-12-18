@@ -32,7 +32,7 @@ reseam-args = [
   "--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube",
   "--option", "Theme.darkThemeColor=@color/m3_ref_palette_dynamic_neutral_variant6",
   "--option", "Theme.lightThemeColor=@color/m3_ref_palette_dynamic_neutral_variant98",
-  "--option", 'app.custom.settingseditor.editSettings.changes=[{"key":"morphe_dark_theme","path":"/default","value":"custom"},{"key":"morphe_light_theme","path":"/default","value":"custom"}]',
+  "--option", 'app.custom.settingseditor.editSettings.changes=[{"key":"revanced_dark_theme","path":"/default","value":"custom"},{"key":"revanced_light_theme","path":"/default","value":"custom"}]',
 ]
 rv-brand = "rvx-anddea"
 
