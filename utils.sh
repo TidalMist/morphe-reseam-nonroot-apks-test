@@ -688,11 +688,17 @@ apkmirror_req() {
 
 apkmirror_download() {
 	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
-	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp
+	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent browser_tmp
+	local binary_method=${APKMIRROR_TEST_BINARY_METHOD:-auto}
 	(
 		flock 9 || exit 1
 		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
-		if [ "${APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD:-0}" = "1" ]; then
+		if [ "${APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD:-0}" = "1" ]; then binary_method=cloakbrowser; fi
+		case "$binary_method" in
+			auto|direct|translate|cloakbrowser) ;;
+			*) epr "Invalid APKMIRROR_TEST_BINARY_METHOD: $binary_method"; exit 2 ;;
+		esac
+		if [ "$binary_method" = "cloakbrowser" ]; then
 			browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
 			rm -f "$browser_tmp"
 			if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_cloak_download.py" ] &&
@@ -707,40 +713,52 @@ apkmirror_download() {
 			epr "Forced APKMirror CloakBrowser download validation failed."
 			exit 1
 		fi
-		for attempt in 1 2; do
-			cookie_header=""
-			user_agent=""
-			[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
-			[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
-			case "$url" in
-				https://apkmirror.com/*|https://*.apkmirror.com/*) ;;
-				*) cookie_header="" ;;
-			esac
-			rm -f "$output"
-			if [ -n "$cookie_header" ]; then
-				_req "$url" "$output" \
-					-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
-					-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header" 2>/dev/null && [ -s "$output" ] && exit 0
-			else
-				req "$url" "$output" 2>/dev/null && [ -s "$output" ] && exit 0
-			fi
-			rm -f "$output"
-			if [ "$attempt" -eq 1 ]; then
-				wpr "APKMirror download rejected; refreshing browser session from: $referer"
-				apkmirror_req "$referer" - >/dev/null || break
-			fi
-		done
-		local cdn_url=""
-		if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
-			wpr "APKMirror binary HTTP download failed; trying the Google Translate signed-CDN resolver."
-			cdn_url=$(python3 scripts/apkmirror_http_fallback.py resolve "$url" 2>/dev/null) || cdn_url=""
-			if [[ "$cdn_url" == https://*.r2.cloudflarestorage.com/* ]]; then
-				if _req "$cdn_url" "$output" -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -H "Accept: */*" -H "Referer: https://www.apkmirror.com/" 2>/dev/null &&
-					_validate_download_file "$output" "$output"; then
-						_write_download_digest "$output" || exit 1
-						pr "APKMirror signed R2 CDN URL resolved through Google Translate and downloaded directly."
-						exit 0
+		if [ "$binary_method" != "translate" ]; then
+			for attempt in 1 2; do
+				cookie_header=""
+				user_agent=""
+				[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
+				[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
+				case "$url" in
+					https://apkmirror.com/*|https://*.apkmirror.com/*) ;;
+					*) cookie_header="" ;;
+				esac
+				rm -f "$output"
+				if [ -n "$cookie_header" ]; then
+					_req "$url" "$output" \
+						-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
+						-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header" 2>/dev/null && [ -s "$output" ] && exit 0
+				else
+					req "$url" "$output" 2>/dev/null && [ -s "$output" ] && exit 0
 				fi
+				rm -f "$output"
+				if [ "$attempt" -eq 1 ]; then
+					wpr "APKMirror download rejected; refreshing browser session from: $referer"
+					apkmirror_req "$referer" - >/dev/null || break
+				fi
+			done
+			if [ "$binary_method" = "direct" ]; then
+				epr "Forced APKMirror direct binary download failed: $url"
+				exit 1
+			fi
+		fi
+		if [ "$binary_method" != "direct" ]; then
+			local cdn_url=""
+			if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
+				wpr "APKMirror binary HTTP download failed or was skipped; trying the Google Translate signed-CDN resolver."
+				cdn_url=$(python3 scripts/apkmirror_http_fallback.py resolve "$url" 2>/dev/null) || cdn_url=""
+				if [[ "$cdn_url" == https://*.r2.cloudflarestorage.com/* ]]; then
+					if _req "$cdn_url" "$output" -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -H "Accept: */*" -H "Referer: https://www.apkmirror.com/" 2>/dev/null &&
+						_validate_download_file "$output" "$output"; then
+							_write_download_digest "$output" || exit 1
+							pr "APKMirror signed R2 CDN URL resolved through Google Translate and downloaded directly."
+							exit 0
+					fi
+				fi
+			fi
+			if [ "$binary_method" = "translate" ]; then
+				epr "Forced APKMirror Translate binary download failed: $url"
+				exit 1
 			fi
 		fi
 		browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
@@ -757,7 +775,7 @@ apkmirror_download() {
 			wpr "CloakBrowser browser fallback did not produce a valid APKMirror download."
 		fi
 		rm -f "$browser_tmp"
-		epr "APKMirror binary download failed after HTTP retries and browser fallback: $url"
+		epr "APKMirror binary download failed after the selected HTTP and browser methods: $url"
 		exit 1
 	) 9>"$session_dir/apkmirror-download.lock"
 }

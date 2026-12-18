@@ -34,6 +34,8 @@ on:
         default: auto
         options:
           - auto
+          - direct
+          - translate
           - cloakbrowser
 
 permissions:
@@ -150,4 +152,4 @@ jobs:
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
           APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || (github.event_name == 'push' && 'cloakbrowser') || 'cloakbrowser' }}
           APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'apkm' }}
-          APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD: ${{ inputs.apkmirror_binary_method == 'cloakbrowser' && '1' || '0' }}
+          APKMIRROR_TEST_BINARY_METHOD: ${{ inputs.apkmirror_binary_method || 'auto' }}
