@@ -80,7 +80,10 @@ jobs:
         if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'flaresolverr' }}
         continue-on-error: true
         run: |
-          docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2
+          if ! docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2; then
+            echo "::warning::Could not start FlareSolverr; the remaining APKMirror fallbacks will still be tried."
+            exit 0
+          fi
           for attempt in {1..30}; do
             if curl -fsS http://127.0.0.1:8191/health >/dev/null; then exit 0; fi
             sleep 2

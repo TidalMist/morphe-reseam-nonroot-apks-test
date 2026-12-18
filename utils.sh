@@ -510,8 +510,8 @@ _apkmirror_flaresolverr_get() {
 }
 
 # CloudflareBypassForScraping is the second browser-based fallback.
-# Its current /html response exposes only a cookie count in headers, so obtain
-# the actual cookie values and matching user-agent from its /cookies endpoint.
+# Pair the /html User-Agent response header with the /cookies payload so the
+# clearance cookies are never reused with a different browser identity.
 _apkmirror_cloudflarebypass_get() {
 	local url=$1 endpoint cookies_endpoint html cookie_response cookies user_agent
 	local session_dir=${TEMP_DIR:-/tmp} headers_file html_file html_user_agent

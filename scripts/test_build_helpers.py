@@ -272,7 +272,7 @@ JSON
             }
             APKMIRROR_TEST_HTML_METHOD=relay
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
-            [[ "$html" == '<html>APKMirror relay page</html>' ]]
+            [[ "$html" == '<html><title>APKMirror</title><body>Relay returned a complete APKMirror application page for this regression test.</body></html>' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'relay-cookie=ok' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 relay' ]]"""
         )

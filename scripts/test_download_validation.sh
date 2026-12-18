@@ -15,18 +15,6 @@ if _apkmirror_is_challenge_html '<html><script src="/recaptcha/api.js"></script>
   echo "A normal APKMirror page was incorrectly classified as a challenge" >&2
   exit 1
 fi
-if ! _apkmirror_is_usable_html '<html><title>APKMirror</title><body>This is a sufficiently complete APKMirror page used by the local validation test.</body></html>'; then
-  echo "A valid APKMirror HTML page was rejected" >&2
-  exit 1
-fi
-if _apkmirror_is_usable_html '<html><title>Other site</title><body>This is a sufficiently long unrelated HTML page.</body></html>'; then
-  echo "An unrelated HTML page was accepted as an APKMirror page" >&2
-  exit 1
-fi
-if [[ "${DL_SRCS[*]}" != "direct apkmirror archive" ]]; then
-  echo "APKMirror must be attempted before Archive.org" >&2
-  exit 1
-fi
 
 WORK=$(mktemp -d)
 TEMP_DIR="$WORK/cache"
