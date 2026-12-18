@@ -293,6 +293,47 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_forced_apkmirror_direct_binary_mode_does_not_use_other_fallbacks(self) -> None:
+        result = self._utils_bash(
+            """_req() { return 1; }
+            req() { return 1; }
+            apkmirror_req() { return 0; }
+            python3() { printf called > "$TEMP_DIR/translate-called"; return 1; }
+            APKMIRROR_TEST_BINARY_METHOD=direct
+            if apkmirror_download "https://www.apkmirror.com/download.php?id=123" "$TEMP_DIR/direct.apk"; then
+                echo "Forced direct mode unexpectedly succeeded" >&2
+                exit 1
+            fi
+            [[ ! -e "$TEMP_DIR/translate-called" ]]
+            [[ ! -e "$TEMP_DIR/direct.apk" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_forced_apkmirror_translate_binary_mode_skips_direct_http(self) -> None:
+        source_apk = str(self.universal)
+        result = self._utils_bash(
+            f"""_req() {{
+                if [[ "$1" == https://cdn123.r2.cloudflarestorage.com/* ]]; then
+                    cp "{source_apk}" "$2"
+                    return 0
+                fi
+                printf direct > "$TEMP_DIR/direct-called"
+                return 1
+            }}
+            req() {{ printf direct > "$TEMP_DIR/direct-called"; return 1; }}
+            apkmirror_req() {{ printf refresh > "$TEMP_DIR/session-refresh-called"; return 1; }}
+            python3() {{
+                [[ "$1" == scripts/apkmirror_http_fallback.py && "$2" == resolve ]] || return 2
+                printf '%s\\n' 'https://cdn123.r2.cloudflarestorage.com/file.apk?X-Amz-Signature=test'
+            }}
+            APKMIRROR_TEST_BINARY_METHOD=translate
+            apkmirror_download "https://www.apkmirror.com/download.php?id=123" "$TEMP_DIR/translate.apk"
+            cmp -s "{source_apk}" "$TEMP_DIR/translate.apk"
+            [[ ! -e "$TEMP_DIR/direct-called" ]]
+            [[ ! -e "$TEMP_DIR/session-refresh-called" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_apkmirror_forced_relay_uses_helper_and_saves_session(self) -> None:
         result = self._utils_bash(
             """python3() {
