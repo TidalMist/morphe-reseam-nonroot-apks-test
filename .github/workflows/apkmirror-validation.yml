@@ -99,6 +99,7 @@ jobs:
           done
           docker logs flaresolverr
           echo "::warning::FlareSolverr did not become ready; the forced test will report its own failure or auto mode will continue to other methods."
+          exit 1
 
       - name: Start CloudflareBypassForScraping
         if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'cfb' }}
