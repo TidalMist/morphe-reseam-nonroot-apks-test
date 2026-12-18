@@ -616,7 +616,7 @@ apkmirror_req() {
 			local browser_html
 			browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
 			pr "APKMirror validation: forcing CloakBrowser for HTML: $url"
-			if ! python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" || [ ! -s "$browser_html" ]; then rm -f "$browser_html"; return 1; fi
+			if ! python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" || [ ! -s "$browser_html" ]; then rm -f "$browser_html"; return 1; fi
 			response=$(cat "$browser_html")
 			rm -f "$browser_html"
 			;;
@@ -667,7 +667,7 @@ apkmirror_req() {
 				local browser_html
 				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
 				wpr "All HTTP methods failed; trying CloakBrowser: $url"
-				if python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" && [ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
+				if python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" && [ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
 					response=$(cat "$browser_html")
 					pr "CloakBrowser returned a usable APKMirror HTML page." >&2
 				fi

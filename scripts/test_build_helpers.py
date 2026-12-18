@@ -262,6 +262,22 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_apkmirror_cloakbrowser_html_exports_its_session(self) -> None:
+        result = self._utils_bash(
+            """python3() {
+                [[ "$1" == scripts/apkmirror_cloak_download.py && "$2" == html ]] || return 2
+                printf '%s' '<html><title>APKMirror</title><body>CloakBrowser returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
+                printf 'cloak-cookie=ok' > "$5"
+                printf 'Mozilla/5.0 cloak' > "$6"
+            }
+            APKMIRROR_TEST_HTML_METHOD=cloakbrowser
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html><title>APKMirror</title><body>CloakBrowser returned a complete APKMirror application page for this regression test.</body></html>' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'cloak-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 cloak' ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_apkmirror_forced_curl_cffi_and_cloudscraper_are_individual(self) -> None:
         result = self._utils_bash(
             """python3() {

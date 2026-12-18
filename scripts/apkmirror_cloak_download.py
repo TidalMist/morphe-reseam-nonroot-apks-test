@@ -90,7 +90,25 @@ def validate_page(source: str, page) -> None:
         )
 
 
-def fetch_html(url: str, output: Path) -> None:
+def write_session(page, cookie_path: str, agent_path: str) -> None:
+    if cookie_path:
+        cookies = page.context.cookies()
+        pairs = []
+        for cookie in cookies:
+            domain = (cookie.get("domain") or "").lstrip(".").lower()
+            if domain == "apkmirror.com" or domain.endswith(".apkmirror.com"):
+                pairs.append(f"{cookie['name']}={cookie['value']}")
+        cookie_file = Path(cookie_path)
+        cookie_file.parent.mkdir(parents=True, exist_ok=True)
+        cookie_file.write_text("; ".join(pairs), encoding="utf-8")
+    if agent_path:
+        user_agent = page.evaluate("() => navigator.userAgent")
+        agent_file = Path(agent_path)
+        agent_file.parent.mkdir(parents=True, exist_ok=True)
+        agent_file.write_text(user_agent, encoding="utf-8")
+
+
+def fetch_html(url: str, output: Path, cookie_path: str = "", agent_path: str = "") -> None:
     browser = launch(args=BROWSER_ARGS)
     try:
         page = browser.new_page()
@@ -103,6 +121,7 @@ def fetch_html(url: str, output: Path) -> None:
         validate_page(source, page)
         if len(source.strip()) < 80:
             raise RuntimeError("CloakBrowser returned an unexpectedly short HTML page.")
+        write_session(page, cookie_path, agent_path)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(source, encoding="utf-8")
         print(f"CloakBrowser returned a non-challenge APKMirror page ({len(source)} bytes).")
@@ -156,13 +175,14 @@ def download_file(url: str, referer: str, output: Path) -> None:
 def main() -> int:
     args = sys.argv[1:]
     try:
-        if len(args) == 3 and args[0] == "html":
-            fetch_html(args[1], Path(args[2]))
+        if len(args) in (3, 5) and args[0] == "html":
+            cookie_path, agent_path = args[3:] if len(args) == 5 else ("", "")
+            fetch_html(args[1], Path(args[2]), cookie_path, agent_path)
         elif len(args) == 4 and args[0] == "download":
             download_file(args[1], args[2], Path(args[3]))
         else:
             print(
-                "usage: apkmirror_cloak_download.py html URL OUTPUT\n"
+                "usage: apkmirror_cloak_download.py html URL OUTPUT [COOKIE_FILE USER_AGENT_FILE]\n"
                 "   or: apkmirror_cloak_download.py download URL REFERER OUTPUT",
                 file=sys.stderr,
             )
