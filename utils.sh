@@ -476,9 +476,15 @@ _apkmirror_flaresolverr_get() {
 		_apkmirror_is_hard_block_html "$html" && APKMIRROR_HARD_BLOCK=1
 		if [ "$status" = "ok" ] && [ -n "$html" ] && ! _apkmirror_is_challenge_html "$html"; then
 			local session_dir=${TEMP_DIR:-/tmp}
+			cookies=$(jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response")
+			user_agent=$(jq -r '.solution.userAgent // empty' <<<"$response")
+			if [ -z "$cookies" ] || [ -z "$user_agent" ]; then
+				wpr "FlareSolverr returned HTML without a complete APKMirror cookie/User-Agent session."
+				continue
+			fi
 			mkdir -p "$session_dir"
-			jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response" > "$session_dir/apkmirror-cookies.txt"
-			jq -r '.solution.userAgent // empty' <<<"$response" > "$session_dir/apkmirror-user-agent.txt"
+			printf '%s' "$cookies" > "$session_dir/apkmirror-cookies.txt"
+			printf '%s' "$user_agent" > "$session_dir/apkmirror-user-agent.txt"
 			APKMIRROR_RESPONSE=$html
 			pr "FlareSolverr returned a non-challenge APKMirror page (attempt $attempt/3)." >&2
 			return 0
@@ -524,26 +530,19 @@ _apkmirror_cloudflarebypass_get() {
 	fi
 	cookie_response=$(curl --connect-timeout 5 --max-time 180 -fsSG \
 		--data-urlencode "url=$url" "$cookies_endpoint" 2>/dev/null) || cookie_response=""
-	cookies=$(jq -r '(.cookies // {}) | to_entries | map("\(.key)=\(.value)") | join("; ")' <<<"$cookie_response" 2>/dev/null)
-	user_agent=$(jq -r '.user_agent // empty' <<<"$cookie_response" 2>/dev/null)
+	if ! jq -e '(.cookies | type == "object" and length > 0) and (.user_agent | type == "string" and length > 0)' <<<"$cookie_response" >/dev/null 2>&1; then
+		wpr "CloudflareBypassForScraping returned HTML but no complete APKMirror cookie/User-Agent session."
+		return 1
+	fi
+	cookies=$(jq -r '.cookies | to_entries | map("\(.key)=\(.value)") | join("; ")' <<<"$cookie_response")
+	user_agent=$(jq -r '.user_agent' <<<"$cookie_response")
 	mkdir -p "$session_dir"
 	printf '%s' "$cookies" > "$session_dir/apkmirror-cookies.txt"
 	printf '%s' "$user_agent" > "$session_dir/apkmirror-user-agent.txt"
 	APKMIRROR_RESPONSE=$html
 }
 
-apkmirror_req() {
-	local url=$1 output=$2 response tmp cookie_header="" user_agent=""
-	local session_dir=${TEMP_DIR:-/tmp}
-	APKMIRROR_LAST_RESPONSE=""
-	APKMIRROR_HARD_BLOCK=0
-	local test_method=${APKMIRROR_TEST_HTML_METHOD:-auto}
-	if [ "$test_method" != auto ]; then
-		case "$test_method" in
-			direct)
-				pr "APKMirror validation: forcing Direct HTTP for HTML: $url"
-				response=$(req "$url" - 2>/dev/null) || response=""
-				if [ -n "$response" ] && _apkmirror_is_challenge__apkmirror_write_html() {
+_apkmirror_write_html() {
 	local response=$1 output=$2 tmp
 	if [ -z "$response" ] || _apkmirror_is_challenge_html "$response"; then return 1; fi
 	if [ "$output" = "-" ]; then printf '%s\n' "$response"; return 0; fi
@@ -665,7 +664,16 @@ apkmirror_req() {
 	fi
 	_apkmirror_write_html "$response" "$output"
 }
-tmp"
+
+apkmirror_download() {
+	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
+	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp
+	(
+		flock 9 || exit 1
+		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
+		if [ "${APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD:-0}" = "1" ]; then
+			browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
+			rm -f "$browser_tmp"
 			if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_cloak_download.py" ] &&
 				python3 scripts/apkmirror_cloak_download.py download "$url" "$referer" "$browser_tmp" &&
 				_validate_download_file "$browser_tmp" "$output"; then
