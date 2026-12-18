@@ -113,21 +113,34 @@ def validate_page(source: str, page) -> None:
 
 
 def write_session(page, cookie_path: str, agent_path: str) -> None:
-    if cookie_path:
-        cookies = page.context.cookies()
-        pairs = []
-        for cookie in cookies:
-            domain = (cookie.get("domain") or "").lstrip(".").lower()
-            if domain == "apkmirror.com" or domain.endswith(".apkmirror.com"):
-                pairs.append(f"{cookie['name']}={cookie['value']}")
-        cookie_file = Path(cookie_path)
-        cookie_file.parent.mkdir(parents=True, exist_ok=True)
-        cookie_file.write_text("; ".join(pairs), encoding="utf-8")
-    if agent_path:
-        user_agent = page.evaluate("() => navigator.userAgent")
-        agent_file = Path(agent_path)
-        agent_file.parent.mkdir(parents=True, exist_ok=True)
-        agent_file.write_text(user_agent, encoding="utf-8")
+    staged = []
+    try:
+        if cookie_path:
+            cookies = page.context.cookies()
+            pairs = []
+            for cookie in cookies:
+                domain = (cookie.get("domain") or "").lstrip(".").lower()
+                if domain == "apkmirror.com" or domain.endswith(".apkmirror.com"):
+                    pairs.append(f"{cookie['name']}={cookie['value']}")
+            values = [(cookie_path, "; ".join(pairs))]
+        else:
+            values = []
+        if agent_path:
+            values.append((agent_path, page.evaluate("() => navigator.userAgent")))
+        for path, content in values:
+            destination = Path(path)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=destination.parent,
+                prefix=f".{destination.name}.", delete=False,
+            ) as stream:
+                staged.append((Path(stream.name), destination))
+                stream.write(content)
+        for temporary, destination in staged:
+            temporary.replace(destination)
+    finally:
+        for temporary, _ in staged:
+            temporary.unlink(missing_ok=True)
 
 
 def fetch_html(url: str, output: Path, cookie_path: str = "", agent_path: str = "") -> None:
