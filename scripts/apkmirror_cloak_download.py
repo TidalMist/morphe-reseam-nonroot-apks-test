@@ -94,7 +94,8 @@ def _safe_https_authority(url: str):
 
 def _is_apkmirror_url(url: str) -> bool:
     parsed = _safe_https_authority(url)
-    return parsed is not None and (parsed.hostname or "").lower() in ("apkmirror.com", "www.apkmirror.com")
+    host = (parsed.hostname or "").lower() if parsed is not None else ""
+    return parsed is not None and (host == "apkmirror.com" or host.endswith(".apkmirror.com"))
 
 
 def _is_allowed_download_url(url: str) -> bool:
@@ -102,7 +103,7 @@ def _is_allowed_download_url(url: str) -> bool:
     if parsed is None:
         return False
     host = (parsed.hostname or "").lower()
-    return host in ("apkmirror.com", "www.apkmirror.com") or bool(
+    return (host == "apkmirror.com" or host.endswith(".apkmirror.com")) or bool(
         re.fullmatch(r"[a-f0-9]{32}\.r2\.cloudflarestorage\.com", host)
     )
 
@@ -211,6 +212,8 @@ def download_file(url: str, referer: str, output: Path) -> None:
                 url,
             )
         download = download_info.value
+        if not _is_allowed_download_url(download.url):
+            raise RuntimeError(f"Browser download redirected to a disallowed host: {download.url!r}")
         failure = download.failure()
         if failure:
             raise RuntimeError(f"Browser download failed: {failure}")
