@@ -10,6 +10,7 @@ on:
       - 'lib/**'
       - 'scripts/**'
       - '.github/workflows/validate.yml'
+      - '.github/workflows/apkmirror-validation.yml'
   workflow_dispatch:
 
 permissions:
@@ -42,3 +43,12 @@ jobs:
         run: bash scripts/test_download_validation.sh
       - name: Whitespace validation
         run: git diff --check
+
+  live-apkmirror:
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[apkmirror-live]') }}
+    uses: ./.github/workflows/apkmirror-validation.yml
+    with:
+      apkmirror_html_method: auto
+      apkmirror_artifact_format: apkm
+      apkmirror_binary_method: auto
+    secrets: inherit
