@@ -102,7 +102,7 @@ def is_signed_r2_url(url: str) -> bool:
         and parts.username is None
         and parts.password is None
         and port in (None, 443)
-        and bool(re.fullmatch(r"[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com", (parts.hostname or "").lower()))
+        and bool(re.fullmatch(r"[a-f0-9]{32}\.r2\.cloudflarestorage\.com", (parts.hostname or "").lower()))
         and bool(parts.path)
     )
 

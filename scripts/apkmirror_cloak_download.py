@@ -7,6 +7,7 @@ verification remain in utils.sh.
 """
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -102,7 +103,7 @@ def _is_allowed_download_url(url: str) -> bool:
         return False
     host = (parsed.hostname or "").lower()
     return host in ("apkmirror.com", "www.apkmirror.com") or bool(
-        __import__("re").fullmatch(r"[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com", host)
+        re.fullmatch(r"[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com", host)
     )
 
 
