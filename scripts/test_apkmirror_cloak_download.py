@@ -44,6 +44,9 @@ class APKMirrorCloakDownloadTests(unittest.TestCase):
         self.assertFalse(cloak._is_apkmirror_url("http://www.apkmirror.com/apk/example"))
         self.assertFalse(cloak._is_apkmirror_url("https://apkmirror.com.attacker.invalid/file"))
         self.assertFalse(cloak._is_apkmirror_url("https://example.com/apk/example"))
+        self.assertFalse(cloak._is_apkmirror_url("https://user@www.apkmirror.com/apk/example"))
+        self.assertFalse(cloak._is_apkmirror_url("https://www.apkmirror.com:8443/apk/example"))
+        self.assertFalse(cloak._is_apkmirror_url("https://sub.www.apkmirror.com/apk/example"))
 
     def test_download_url_allows_apkmirror_and_signed_r2_hosts_only(self):
         self.assertTrue(cloak._is_allowed_download_url("https://www.apkmirror.com/download.php?id=123"))
@@ -53,6 +56,9 @@ class APKMirrorCloakDownloadTests(unittest.TestCase):
         self.assertFalse(cloak._is_allowed_download_url("http://www.apkmirror.com/file.apk"))
         self.assertFalse(cloak._is_allowed_download_url("https://r2.cloudflarestorage.com/file.apk"))
         self.assertFalse(cloak._is_allowed_download_url("https://attacker.invalid/file.apk"))
+        self.assertFalse(cloak._is_allowed_download_url("https://evil.r2.cloudflarestorage.com/file.apk"))
+        self.assertFalse(cloak._is_allowed_download_url("https://user@eb5e7388c3df147b74dd2379b7cf8323.r2.cloudflarestorage.com/file.apk"))
+        self.assertFalse(cloak._is_allowed_download_url("https://eb5e7388c3df147b74dd2379b7cf8323.r2.cloudflarestorage.com:8443/file.apk"))
 
     def test_page_validation_rejects_navigation_off_apkmirror(self):
         class FakeLocator:

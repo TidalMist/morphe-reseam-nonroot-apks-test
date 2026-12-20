@@ -75,19 +75,34 @@ def wait_for_challenge_clear(page) -> None:
     )
 
 
+def _safe_https_authority(url: str):
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in (None, 443)
+    ):
+        return None
+    return parsed
+
+
 def _is_apkmirror_url(url: str) -> bool:
-    parsed = urlsplit(url)
-    host = (parsed.hostname or "").lower()
-    return parsed.scheme == "https" and (host == "apkmirror.com" or host.endswith(".apkmirror.com"))
+    parsed = _safe_https_authority(url)
+    return parsed is not None and (parsed.hostname or "").lower() in ("apkmirror.com", "www.apkmirror.com")
 
 
 def _is_allowed_download_url(url: str) -> bool:
-    parsed = urlsplit(url)
+    parsed = _safe_https_authority(url)
+    if parsed is None:
+        return False
     host = (parsed.hostname or "").lower()
-    return parsed.scheme == "https" and (
-        host == "apkmirror.com"
-        or host.endswith(".apkmirror.com")
-        or (host.endswith(".r2.cloudflarestorage.com") and bool(host[:-len(".r2.cloudflarestorage.com")]))
+    return host in ("apkmirror.com", "www.apkmirror.com") or bool(
+        __import__("re").fullmatch(r"[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com", host)
     )
 
 

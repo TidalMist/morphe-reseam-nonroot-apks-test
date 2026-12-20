@@ -81,7 +81,7 @@ def untranslate_url(url: str) -> str | None:
         host = "apkmirror.com"
     elif translated_host.endswith("-r2-cloudflarestorage-com"):
         prefix = translated_host[:-len("-r2-cloudflarestorage-com")]
-        if not prefix or not re.fullmatch(r"[a-f0-9]+", prefix):
+        if not re.fullmatch(r"[a-f0-9]{32}", prefix):
             return None
         host = prefix + ".r2.cloudflarestorage.com"
     else:
@@ -89,6 +89,22 @@ def untranslate_url(url: str) -> str | None:
     query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
              if not key.startswith("_x_tr_")]
     return urlunsplit((parts.scheme or "https", host, parts.path, urlencode(query), ""))
+
+
+def is_signed_r2_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    return (
+        parts.scheme == "https"
+        and parts.username is None
+        and parts.password is None
+        and port in (None, 443)
+        and bool(re.fullmatch(r"[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com", (parts.hostname or "").lower()))
+        and bool(parts.path)
+    )
 
 
 def rewrite_translated_links(source: str) -> str:
@@ -324,8 +340,7 @@ def resolve_download(url: str) -> str:
         )
         if match:
             original = untranslate_url(match.group(0)) or match.group(0)
-    parsed = urlsplit(original)
-    if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".r2.cloudflarestorage.com"):
+    if not is_signed_r2_url(original):
         raise RuntimeError("Translate relay did not resolve to APKMirror's signed R2 CDN URL")
     print(original)
 

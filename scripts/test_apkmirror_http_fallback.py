@@ -19,6 +19,7 @@ from apkmirror_http_fallback import (  # noqa: E402
     fetch_with_cloudscraper,
     fetch_with_curl_cffi,
     is_usable_html,
+    is_signed_r2_url,
     log,
     rewrite_translated_links,
     translate_url,
@@ -91,6 +92,19 @@ class APKMirrorTranslateRelayTests(unittest.TestCase):
 
     def test_unknown_translated_hosts_are_not_rewritten(self) -> None:
         self.assertIsNone(untranslate_url("https://unknown-host.translate.goog/file"))
+
+    def test_signed_r2_urls_require_a_real_account_host_and_safe_authority(self) -> None:
+        valid = "https://eb5e7388c3df147b74dd2379b7cf8323.r2.cloudflarestorage.com/file.apk?X-Amz-Signature=abc"
+        self.assertTrue(is_signed_r2_url(valid))
+        for url in (
+            "https://evil.r2.cloudflarestorage.com/file.apk",
+            "https://attacker.invalid.r2.cloudflarestorage.com/file.apk",
+            "https://user@eb5e7388c3df147b74dd2379b7cf8323.r2.cloudflarestorage.com/file.apk",
+            "https://eb5e7388c3df147b74dd2379b7cf8323.r2.cloudflarestorage.com:8443/file.apk",
+            "http://eb5e7388c3df147b74dd2379b7cf8323.r2.cloudflarestorage.com/file.apk",
+        ):
+            with self.subTest(url=url):
+                self.assertFalse(is_signed_r2_url(url))
 
     def test_html_links_are_rewritten_back_to_original_hosts(self) -> None:
         source = (
