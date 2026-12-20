@@ -128,6 +128,9 @@ class APKMirrorTranslateRelayTests(unittest.TestCase):
         self.assertTrue(is_usable_html(
             '<html><head><link rel="canonical" href="https://apkmirror.com/apk/test/"></head><body>' + body + '</body></html>'
         ))
+        self.assertTrue(is_usable_html(
+            '<html><head><meta content="APKMirror" property="og:site_name"></head><body>' + body + '</body></html>'
+        ))
         self.assertFalse(is_usable_html(
             '<html><head><link rel="canonical" href="https://attacker.invalid/"></head><body>' + body + '</body></html>'
         ))
