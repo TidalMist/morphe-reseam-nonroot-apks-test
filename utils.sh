@@ -462,7 +462,7 @@ _apkmirror_is_hard_block_html() {
 # Accept only a substantive APKMirror page; reject empty, unrelated and challenge HTML.
 _apkmirror_is_usable_html() {
 	local source=$1
-	[ "\${#source}" -ge 80 ] || return 1
+	[ "${#source}" -ge 80 ] || return 1
 	LC_ALL=C grep -Eiq '<title[^>]*>[^<]*apkmirror|<meta[^>]*(property|name)=["](og:site_name|application-name)["][^>]*content=["][^"]*apkmirror|<meta[^>]*content=["][^"]*apkmirror[^>]*(property|name)=["](og:site_name|application-name)["]|<link[^>]*rel=["]canonical["][^>]*href=["]https?://(www[.])?apkmirror[.]com/|<link[^>]*href=["]https?://(www[.])?apkmirror[.]com/[^>]*rel=["]canonical["]' <<<"$source" || return 1
 	! _apkmirror_is_challenge_html "$source"
 }

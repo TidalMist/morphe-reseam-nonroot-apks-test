@@ -28,6 +28,18 @@ if _apkmirror_is_usable_html "<html><head><link rel=\"canonical\" href=\"https:/
   echo "An unrelated canonical host was accepted as APKMirror" >&2
   exit 1
 fi
+canonical_body='This canonical APKMirror page has enough content to pass the substantive HTML length check.'
+canonical_valid='<html><head><link href="https://www.apkmirror.com/apk/test/" rel="canonical"></head><body>This canonical APKMirror page has enough content to pass the substantive HTML length check.</body></html>'
+canonical_invalid='<html><head><link rel="canonical" href="https://attacker-apkmirror.com/"></head><body>This canonical APKMirror page has enough content to pass the substantive HTML length check.</body></html>'
+if ! _apkmirror_is_usable_html "$canonical_valid"; then
+  echo "A valid APKMirror canonical link with reversed attributes was rejected" >&2
+  exit 1
+fi
+if _apkmirror_is_usable_html "$canonical_invalid"; then
+  echo "An unrelated canonical host was accepted as APKMirror" >&2
+  exit 1
+fi
+
 if _apkmirror_is_usable_html '<html><title>Other site</title><body>This is a sufficiently long unrelated HTML page.</body></html>'; then
   echo "An unrelated HTML page was accepted as an APKMirror page" >&2
   exit 1
