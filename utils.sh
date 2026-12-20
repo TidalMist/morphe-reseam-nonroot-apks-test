@@ -1028,7 +1028,7 @@ apkmirror_apk_download_blocked() {
 
 _apkmirror_is_site_url() {
 	local url=${1,,}
-	[[ "$url" =~ ^https://([a-z0-9-]+\\.)*apkmirror\\.com/ ]]
+	[[ "$url" =~ ^https://([a-z0-9-]+\.)*apkmirror\.com/ ]]
 }
 
 apkmirror_download_button() {
