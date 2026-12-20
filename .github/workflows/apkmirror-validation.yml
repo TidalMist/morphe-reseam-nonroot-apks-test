@@ -1,6 +1,15 @@
 name: APKMirror isolated validation
 
 on:
+  push:
+    branches:
+      - integration/apkmirror-reseam-best-of
+    paths:
+      - 'utils.sh'
+      - 'build.sh'
+      - 'config.toml'
+      - 'scripts/apkmirror_*.py'
+      - '.github/workflows/apkmirror-validation.yml'
   workflow_dispatch:
     inputs:
       apkmirror_html_method:
