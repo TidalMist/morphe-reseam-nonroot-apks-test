@@ -93,18 +93,18 @@ chmod +x "$HTMLQ"
 variant_fixture="$WORK/apkmirror-variants.html"
 cat >"$variant_fixture" <<'HTML'
 <div class="variants-table">
-  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>nodpi</span><a href="/bundle-arm64/" class="accent_color">bundle</a></div>
-  <div class="table-row"><span class="apkm-badge">APK</span><span>arm64-v8a</span><span>nodpi</span><a class="accent_color" href="/apk-arm64/">apk</a></div>
-  <div class="table-row"><span class="apkm-badge">APK</span><span>armeabi-v7a</span><span>nodpi</span><a href="/apk-arm/" class="accent_color">apk</a></div>
+  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>nodpi</span><a href="/apk/google-inc/youtube/bundle-arm64/" class="accent_color">bundle</a></div>
+  <div class="table-row"><span class="apkm-badge">APK</span><span>arm64-v8a</span><span>nodpi</span><a class="accent_color" href="/apk/google-inc/youtube/apk-arm64/">apk</a></div>
+  <div class="table-row"><span class="apkm-badge">APK</span><span>armeabi-v7a</span><span>nodpi</span><a href="/apk/google-inc/youtube/apk-arm/" class="accent_color">apk</a></div>
 </div>
 HTML
 variant_html=$(cat "$variant_fixture")
 selected_apk=$(apkmirror_search "$variant_html" nodpi arm64-v8a APK) || { echo "APK variant selection failed" >&2; exit 1; }
 selected_bundle=$(apkmirror_search "$variant_html" nodpi arm64-v8a BUNDLE) || { echo "APKM variant selection failed" >&2; exit 1; }
 selected_arm=$(apkmirror_search "$variant_html" nodpi armeabi-v7a APK) || { echo "ARM variant selection failed" >&2; exit 1; }
-[ "$selected_apk" = "https://www.apkmirror.com/apk-arm64/" ] || { echo "Unexpected APK URL: $selected_apk" >&2; exit 1; }
-[ "$selected_bundle" = "https://www.apkmirror.com/bundle-arm64/" ] || { echo "Unexpected APKM URL: $selected_bundle" >&2; exit 1; }
-[ "$selected_arm" = "https://www.apkmirror.com/apk-arm/" ] || { echo "Unexpected ARM URL: $selected_arm" >&2; exit 1; }
+[ "$selected_apk" = "https://www.apkmirror.com/apk/google-inc/youtube/apk-arm64/" ] || { echo "Unexpected APK URL: $selected_apk" >&2; exit 1; }
+[ "$selected_bundle" = "https://www.apkmirror.com/apk/google-inc/youtube/bundle-arm64/" ] || { echo "Unexpected APKM URL: $selected_bundle" >&2; exit 1; }
+[ "$selected_arm" = "https://www.apkmirror.com/apk/google-inc/youtube/apk-arm/" ] || { echo "Unexpected ARM URL: $selected_arm" >&2; exit 1; }
 if apkmirror_search "$variant_html" nodpi x86 APK; then
   echo "APKMirror returned a variant for an unavailable ABI" >&2
   exit 1
@@ -116,14 +116,14 @@ fi
 range_fixture="$WORK/apkmirror-bundle-ranges.html"
 cat >"$range_fixture" <<'HTML'
 <div class="variants-table">
-  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>120-480dpi</span><a class="accent_color" href="/bundle-120-480/">bundle</a></div>
-  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>480-640dpi</span><a href="/bundle-480-640/" class="accent_color">bundle</a></div>
-  <div class="table-row"><span class="apkm-badge">APK</span><span>universal</span><span>nodpi</span><a href="/universal.apk/" class="accent_color">apk</a></div>
+  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>120-480dpi</span><a class="accent_color" href="/apk/google-inc/youtube/bundle-120-480/">bundle</a></div>
+  <div class="table-row"><span class="apkm-badge">BUNDLE</span><span>arm64-v8a</span><span>480-640dpi</span><a href="/apk/google-inc/youtube/bundle-480-640/" class="accent_color">bundle</a></div>
+  <div class="table-row"><span class="apkm-badge">APK</span><span>universal</span><span>nodpi</span><a href="/apk/google-inc/youtube/universal.apk/" class="accent_color">apk</a></div>
 </div>
 HTML
 range_html=$(cat "$range_fixture")
 selected_bundle_range=$(apkmirror_search "$range_html" 420dpi arm64-v8a BUNDLE) || { echo "APKMirror range bundle selection failed" >&2; exit 1; }
-[ "$selected_bundle_range" = "https://www.apkmirror.com/bundle-120-480/" ] || { echo "Unexpected density-range bundle URL: $selected_bundle_range" >&2; exit 1; }
+[ "$selected_bundle_range" = "https://www.apkmirror.com/apk/google-inc/youtube/bundle-120-480/" ] || { echo "Unexpected density-range bundle URL: $selected_bundle_range" >&2; exit 1; }
 
 # When variants differ by minimum Android version, prefer the row compatible
 # with the oldest Android release after ABI and density eligibility are met.
@@ -136,7 +136,7 @@ cat >"$min_api_fixture" <<'HTML'
     <div class="table-cell">Android 12.0+</div>
     <div class="table-cell">nodpi</div>
     <span class="apkm-badge">APK</span>
-    <a class="accent_color" href="/apk-android-12/">download</a>
+    <a class="accent_color" href="/apk/google-inc/youtube/apk-android-12/">download</a>
   </div>
   <div class="table-row">
     <div class="table-cell">Version 1.0</div>
@@ -144,14 +144,14 @@ cat >"$min_api_fixture" <<'HTML'
     <div class="table-cell">Android 8.0+</div>
     <div class="table-cell">nodpi</div>
     <span class="apkm-badge">APK</span>
-    <a class="accent_color" href="/apk-android-8/">download</a>
+    <a class="accent_color" href="/apk/google-inc/youtube/apk-android-8/">download</a>
   </div>
 </div>
 HTML
 selected_min_api=$(apkmirror_search "$(cat "$min_api_fixture")" nodpi arm64-v8a APK) || {
   echo "APKMirror minimum-Android variant selection failed" >&2; exit 1;
 }
-[ "$selected_min_api" = "https://www.apkmirror.com/apk-android-8/" ] || {
+[ "$selected_min_api" = "https://www.apkmirror.com/apk/google-inc/youtube/apk-android-8/" ] || {
   echo "APKMirror did not prefer the lowest minimum Android version: $selected_min_api" >&2; exit 1;
 }
 
