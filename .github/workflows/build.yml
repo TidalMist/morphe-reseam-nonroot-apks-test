@@ -10,29 +10,60 @@ on:
         type: boolean
         required: false
         default: true
-
-  push:
-    branches:
-      - jhc-sync-reseam
-    paths:
-      - 'build.sh'
-      - 'utils.sh'
-      - 'build-termux.sh'
-      - 'lib/**'
-      - 'scripts/**'
-      - '.github/workflows/**'
-      - 'CONFIG.md'
-      - 'config.toml'
-      - 'config.json'
-      - 'profiles/**'
+      apkmirror_html_method:
+        type: string
+        required: false
+        default: auto
+      apkmirror_artifact_format:
+        type: string
+        required: false
+        default: auto
+      apkmirror_binary_method:
+        type: string
+        required: false
+        default: auto
 
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish APKs to regular GitHub Releases
+        description: Publish APKs to regular GitHub Releases (disabled by default for isolated validation)
         type: boolean
         required: true
-        default: true
+        default: false
+      apkmirror_html_method:
+        description: Force one APKMirror HTML retrieval method
+        type: choice
+        required: true
+        default: auto
+        options:
+          - auto
+          - direct
+          - curl_cffi
+          - cloudscraper
+          - translate
+          - flaresolverr
+          - cfb
+          - cloakbrowser
+          - relay
+      apkmirror_artifact_format:
+        description: Force APKMirror artifact format
+        type: choice
+        required: true
+        default: apkm
+        options:
+          - auto
+          - apk
+          - apkm
+      apkmirror_binary_method:
+        description: Force APKMirror binary download method
+        type: choice
+        required: true
+        default: auto
+        options:
+          - auto
+          - direct
+          - translate
+          - cloakbrowser
 
 # Prevent concurrent builds from racing while uploading the same release assets.
 concurrency:
@@ -55,20 +86,42 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      # Build-download cache is temporarily disabled for a clean APKMirror fallback validation.
+      # Cache only verified Reseam CLI and signed patch bundles. Never cache stock APK/APKM downloads,
+      # so APKMirror resolver validation and fresh source-package checks always run against the network.
+      - name: Cache Reseam CLI and patch bundles
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            temp/reseam-cli-*
+            temp/reseam-bundles
+          key: reseam-prebuilts-${{ runner.os }}-${{ hashFiles('config.toml', 'lib/reseam.sh') }}
+          restore-keys: |
+            reseam-prebuilts-${{ runner.os }}-
 
-      - name: Install verified CloakBrowser fallback
+      - name: Install APKMirror HTTP fallbacks
+        if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'curl_cffi' || inputs.apkmirror_html_method == 'cloudscraper' || inputs.apkmirror_html_method == 'relay' }}
+        continue-on-error: ${{ inputs.apkmirror_html_method == 'auto' }}
+        run: |
+          python -m pip install --disable-pip-version-check --no-cache-dir curl_cffi==0.17.1 cloudscraper==1.2.71
+
+      - name: Install CloakBrowser fallback
+        if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'cloakbrowser' || inputs.apkmirror_binary_method == 'auto' || inputs.apkmirror_binary_method == 'cloakbrowser' }}
+        continue-on-error: ${{ inputs.apkmirror_html_method != 'cloakbrowser' && inputs.apkmirror_binary_method != 'cloakbrowser' }}
         run: |
           python -m pip install --disable-pip-version-check --no-cache-dir cloakbrowser==0.6.5 "playwright==1.64.1"
           python -m playwright install-deps chromium
 
-      - name: Validate shell syntax
+      - name: Validate shell syntax and Python syntax
         run: |
           for script in utils.sh build.sh lib/*.sh; do
             bash -n "$script"
           done
-          python -m py_compile scripts/apkmirror_cloak_download.py
-          python -c "from cloakbrowser import launch; from playwright.sync_api import TimeoutError; print('CloakBrowser and Playwright imports are ready')"
+          python -m py_compile scripts/*.py
+
+      - name: Run APKMirror and build regression tests
+        run: |
+          python -m unittest discover -s scripts -p 'test_*.py' -v
+          bash scripts/test_download_validation.sh
 
       - name: Update config
         if: ${{ inputs.from_ci }}
@@ -81,8 +134,13 @@ jobs:
           fi
 
       - name: Start FlareSolverr
+        if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'flaresolverr' }}
+        continue-on-error: ${{ inputs.apkmirror_html_method == 'auto' }}
         run: |
-          docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2
+          if ! docker run -d --name flaresolverr -p 8191:8191 -e LOG_LEVEL=warn ghcr.io/flaresolverr/flaresolverr:v3.5.2; then
+            echo "::warning::Could not start FlareSolverr; the remaining APKMirror fallbacks will still be tried."
+            exit 1
+          fi
           for attempt in {1..30}; do
             if curl -fsS http://127.0.0.1:8191/health >/dev/null; then
               exit 0
@@ -90,32 +148,40 @@ jobs:
             sleep 2
           done
           docker logs flaresolverr
+          echo "::warning::FlareSolverr did not become ready; the remaining APKMirror fallbacks will still be tried."
           exit 1
 
       - name: Start CloudflareBypassForScraping
-        continue-on-error: true
+        if: ${{ inputs.apkmirror_html_method == 'auto' || inputs.apkmirror_html_method == 'cfb' }}
+        continue-on-error: ${{ inputs.apkmirror_html_method == 'auto' }}
         run: |
           if ! docker run -d --name cloudflarebypass -p 127.0.0.1:8000:8000 ghcr.io/sarperavci/cloudflarebypassforscraping:latest; then
             echo "::warning::Could not start CloudflareBypassForScraping; APKMirror will still try direct requests and FlareSolverr."
-            exit 0
+            exit 1
           fi
           for attempt in {1..45}; do
-            if curl -sS --max-time 5 -o /dev/null http://127.0.0.1:8000/; then
+            if response=$(curl -fsS --max-time 5 http://127.0.0.1:8000/browsers 2>/dev/null) &&
+               jq -e '(.total // 0) > 0' <<<"$response" >/dev/null; then
+              echo "CloudflareBypassForScraping browser pool is ready: $response"
               exit 0
             fi
             sleep 2
           done
           docker logs cloudflarebypass
-          echo "::warning::CloudflareBypassForScraping did not become ready; APKMirror will continue without this fallback."
+          echo "::warning::CloudflareBypassForScraping browser pool did not become ready; APKMirror will continue without this fallback."
+          exit 1
 
       - name: Build modules/APKs
         run: if [ -f "config.json" ]; then bash ./build.sh config.json; else bash ./build.sh config.toml; fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: $GITHUB_REPOSITORY
           APKMIRROR_FLARESOLVERR_URL: http://127.0.0.1:8191/v1
           APKMIRROR_CFB_URL: http://127.0.0.1:8000/html
           APKMIRROR_CFB_COOKIES_URL: http://127.0.0.1:8000/cookies
+          APKMIRROR_TEST_HTML_METHOD: ${{ inputs.apkmirror_html_method || 'auto' }}
+          APKMIRROR_TEST_ARTIFACT_FORMAT: ${{ inputs.apkmirror_artifact_format || 'auto' }}
+          APKMIRROR_TEST_BINARY_METHOD: ${{ inputs.apkmirror_binary_method || 'auto' }}
+          GITHUB_REPOSITORY: ${{ github.ref == 'refs/heads/jhc-sync-reseam' && github.repository || '' }}
 
       - name: Get output
         id: get_output
@@ -186,7 +252,7 @@ jobs:
           cp -f build.md build.tmp
 
       - name: Upload rvx-a6-7 to release
-        if: ${{ (inputs.publish || github.event_name == 'push') && steps.get_output.outputs.RVX_A6_7_LOG != '' }}
+        if: ${{ (inputs.publish || (github.event_name == 'push' && github.ref == 'refs/heads/jhc-sync-reseam')) && steps.get_output.outputs.RVX_A6_7_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RVX_A6_7_LOG }}
@@ -201,7 +267,7 @@ jobs:
           make_latest: false
 
       - name: Upload rv to release
-        if: ${{ (inputs.publish || github.event_name == 'push') && steps.get_output.outputs.RV_LOG != '' }}
+        if: ${{ (inputs.publish || (github.event_name == 'push' && github.ref == 'refs/heads/jhc-sync-reseam')) && steps.get_output.outputs.RV_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RV_LOG }}
@@ -216,7 +282,7 @@ jobs:
           make_latest: false
 
       - name: Upload morphe to release
-        if: ${{ (inputs.publish || github.event_name == 'push') && steps.get_output.outputs.MORPHE_LOG != '' }}
+        if: ${{ (inputs.publish || (github.event_name == 'push' && github.ref == 'refs/heads/jhc-sync-reseam')) && steps.get_output.outputs.MORPHE_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.MORPHE_LOG }}
@@ -231,7 +297,7 @@ jobs:
           make_latest: true
 
       - name: Upload rvx to release
-        if: ${{ (inputs.publish || github.event_name == 'push') && steps.get_output.outputs.RVX_LOG != '' }}
+        if: ${{ (inputs.publish || (github.event_name == 'push' && github.ref == 'refs/heads/jhc-sync-reseam')) && steps.get_output.outputs.RVX_LOG != '' }}
         uses: svenstaro/upload-release-action@v2
         with:
           body: ${{ steps.get_output.outputs.RVX_LOG }}

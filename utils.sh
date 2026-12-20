@@ -5,7 +5,7 @@ CWD=$(pwd)
 TEMP_DIR="temp"
 BIN_DIR="bin"
 BUILD_DIR="build"
-DL_SRCS=("direct" "archive" "apkmirror")
+DL_SRCS=("direct" "apkmirror" "archive")
 
 if [ "${GH_TOKEN-}" ]; then
 	GH_HEADER="Authorization: token ${GH_TOKEN}"
@@ -139,15 +139,10 @@ get_prebuilts() {
 
 		local release_url="https://api.github.com/repos/${src}/releases"
 		local response release_tag asset_matches asset name url file staged_file marker digest
-		if [ "$ver" = "dev" ]; then
-			response=$(gh_req "$release_url" -) || return 1
-			ver=$(jq -er '[.[].tag_name | strings] | join("\n")' <<<"$response" | get_highest_ver) || return 1
-			response=$(gh_req "$release_url/tags/${ver#v}" -) || return 1
-		elif [ "$ver" = "latest" ]; then
-			response=$(gh_req "$release_url/latest" -) || return 1
-		else
-			response=$(gh_req "$release_url/tags/${ver#v}" -) || return 1
-		fi
+		response=$(patch_release_json "$src" "$ver") || {
+			epr "Could not resolve $kind release for '$src' ($ver)."
+			return 1
+		}
 		release_tag=$(jq -er '.tag_name | strings' <<<"$response") || return 1
 
 		if [ "$kind" = "Patches" ]; then
@@ -297,14 +292,8 @@ config_update() {
 				update_needed=false
 				while IFS= read -r reseam_source; do
 					[ -n "$reseam_source" ] || continue
-					source_url="https://api.github.com/repos/$reseam_source/releases"
-					if [ "$PATCHES_VER" = "dev" ]; then
-						source_release=$(gh_req "$source_url" - | jq -e -r '.[0]') || abort "config_update error: could not read releases for $reseam_source"
-					elif [ "$PATCHES_VER" = "latest" ]; then
-						source_release=$(gh_req "$source_url/latest" -) || abort "config_update error: could not read latest release for $reseam_source"
-					else
-						source_release=$(gh_req "$source_url/tags/${PATCHES_VER#v}" -) || abort "config_update error: could not read $reseam_source tag $PATCHES_VER"
-					fi
+					source_release=$(patch_release_json "$reseam_source" "$PATCHES_VER") ||
+						abort "config_update error: could not resolve $reseam_source release ($PATCHES_VER)"
 					source_tag=$(jq -e -r '.tag_name | strings' <<<"$source_release") || abort "config_update error: no Reseam release tag for $reseam_source"
 					jq -e '[.assets[]? | select(.name | endswith(".reseam"))] | length > 0' <<<"$source_release" >/dev/null ||
 						abort "config_update error: expected at least one .reseam asset in $reseam_source@$source_tag"
@@ -319,14 +308,7 @@ config_update() {
 					if ! grep -Fqx "$source_marker" build.md; then update_needed=true; fi
 				done < <(jq -r '.[]' <<<"$reseam_sources_json")
 
-				cli_rel="https://api.github.com/repos/${cli_src}/releases"
-				if [ "$cli_ver" = "dev" ]; then
-					cli_release=$(gh_req "$cli_rel" - | jq -e -r '.[0]') || continue
-				elif [ "$cli_ver" = "latest" ]; then
-					cli_release=$(gh_req "$cli_rel/latest" -) || continue
-				else
-					cli_release=$(gh_req "$cli_rel/tags/${cli_ver#v}" -) || continue
-				fi
+				cli_release=$(patch_release_json "$cli_src" "$cli_ver") || continue
 				cli_tag=$(jq -e -r '.tag_name | strings' <<<"$cli_release") || abort "config_update error: No Reseam CLI release tag"
 				jq -e '[.assets[]? | select(.name == "reseam-linux-x64")] | length == 1' <<<"$cli_release" >/dev/null ||
 					abort "config_update error: Reseam CLI release has no unique Linux x64 binary"
@@ -346,14 +328,7 @@ config_update() {
 			if [ "${sources["$source_key"]}" = 1 ]; then upped+=("$table_name"); fi
 		else
 			sources["$source_key"]=0
-			local rv_rel="https://api.github.com/repos/${PATCHES_SRC}/releases"
-			if [ "$PATCHES_VER" = "dev" ]; then
-				last_patches=$(gh_req "$rv_rel" - | jq -e -r '.[0]') || continue
-			elif [ "$PATCHES_VER" = "latest" ]; then
-				last_patches=$(gh_req "$rv_rel/latest" -) || continue
-			else
-				last_patches=$(gh_req "$rv_rel/tags/${PATCHES_VER}" -) || continue
-			fi
+			last_patches=$(patch_release_json "$PATCHES_SRC" "$PATCHES_VER") || continue
 			tag_name=$(jq -e -r '.tag_name' <<<"$last_patches") || abort "config_update error: No tag name"
 			if ! last_patches=$(jq -e -r --arg ext ".$PATCH_FORMAT" '[.assets[]? | select(.name | endswith($ext))] | if length == 1 then .[0].name else error("Expected exactly one .$PATCH_FORMAT patch bundle") end' <<<"$last_patches"); then
 				abort "config_update error: selected release for '$PATCHES_SRC' does not contain exactly one .$PATCH_FORMAT asset"
@@ -484,6 +459,39 @@ _apkmirror_is_hard_block_html() {
 	LC_ALL=C grep -Eiq 'you are unable to access|sorry, you have been blocked|website owner to let them know' <<<"$1"
 }
 
+# Accept only a substantive APKMirror page; reject empty, unrelated and challenge HTML.
+_apkmirror_is_usable_html() {
+	local source=$1
+	[ "${#source}" -ge 80 ] || return 1
+	LC_ALL=C grep -Eiq '<title[^>]*>[^<]*apkmirror|<meta[^>]*(property|name)=["](og:site_name|application-name)["][^>]*content=["][^"]*apkmirror|<meta[^>]*content=["][^"]*apkmirror[^>]*(property|name)=["](og:site_name|application-name)["]|<link[^>]*rel=["]canonical["][^>]*href=["]https?://(www[.])?apkmirror[.]com/|<link[^>]*href=["]https?://(www[.])?apkmirror[.]com/[^>]*rel=["]canonical["]' <<<"$source" || return 1
+	! _apkmirror_is_challenge_html "$source"
+}
+
+# Replace the paired browser identity files only after both new values are staged.
+_apkmirror_write_session() {
+	local cookies=$1 user_agent=$2 session_dir=${TEMP_DIR:-/tmp}
+	local cookie_tmp agent_tmp
+	mkdir -p "$session_dir" || return 1
+	cookie_tmp=$(mktemp "$session_dir/.apkmirror-cookies.XXXXXX") || return 1
+	agent_tmp=$(mktemp "$session_dir/.apkmirror-user-agent.XXXXXX") || {
+		rm -f "$cookie_tmp"
+		return 1
+	}
+	if ! printf '%s' "$cookies" > "$cookie_tmp" ||
+		! printf '%s' "$user_agent" > "$agent_tmp"; then
+		rm -f "$cookie_tmp" "$agent_tmp"
+		return 1
+	fi
+	if ! mv -f "$cookie_tmp" "$session_dir/apkmirror-cookies.txt"; then
+		rm -f "$cookie_tmp" "$agent_tmp"
+		return 1
+	fi
+	if ! mv -f "$agent_tmp" "$session_dir/apkmirror-user-agent.txt"; then
+		rm -f "$agent_tmp"
+		return 1
+	fi
+}
+
 _apkmirror_flaresolverr_get() {
 	local url=$1 endpoint response status html cookies user_agent attempt
 	endpoint=${APKMIRROR_FLARESOLVERR_URL:-http://127.0.0.1:8191/v1}
@@ -499,11 +507,14 @@ _apkmirror_flaresolverr_get() {
 		html=$(jq -r '.solution.response // empty' <<<"$response" 2>/dev/null)
 		APKMIRROR_LAST_RESPONSE=$html
 		_apkmirror_is_hard_block_html "$html" && APKMIRROR_HARD_BLOCK=1
-		if [ "$status" = "ok" ] && [ -n "$html" ] && ! _apkmirror_is_challenge_html "$html"; then
-			local session_dir=${TEMP_DIR:-/tmp}
-			mkdir -p "$session_dir"
-			jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response" > "$session_dir/apkmirror-cookies.txt"
-			jq -r '.solution.userAgent // empty' <<<"$response" > "$session_dir/apkmirror-user-agent.txt"
+		if [ "$status" = "ok" ] && _apkmirror_is_usable_html "$html"; then
+			cookies=$(jq -r '[.solution.cookies[]? | select((.domain // "") as $d | ($d == "apkmirror.com" or $d == ".apkmirror.com" or ($d | endswith(".apkmirror.com")))) | "\(.name)=\(.value)"] | join("; ")' <<<"$response")
+			user_agent=$(jq -r '.solution.userAgent // empty' <<<"$response")
+			if [ -z "$cookies" ] || [ -z "$user_agent" ]; then
+				wpr "FlareSolverr returned HTML without a complete APKMirror cookie/User-Agent session."
+				continue
+			fi
+			_apkmirror_write_session "$cookies" "$user_agent" || return 1
 			APKMIRROR_RESPONSE=$html
 			pr "FlareSolverr returned a non-challenge APKMirror page (attempt $attempt/3)." >&2
 			return 0
@@ -521,138 +532,263 @@ _apkmirror_flaresolverr_get() {
 }
 
 # CloudflareBypassForScraping is the second browser-based fallback.
-# Its current /html response exposes only a cookie count in headers, so obtain
-# the actual cookie values and matching user-agent from its /cookies endpoint.
+# Pair the /html User-Agent response header with the /cookies payload so the
+# clearance cookies are never reused with a different browser identity.
 _apkmirror_cloudflarebypass_get() {
 	local url=$1 endpoint cookies_endpoint html cookie_response cookies user_agent
-	local session_dir=${TEMP_DIR:-/tmp}
+	local session_dir=${TEMP_DIR:-/tmp} headers_file html_file html_user_agent
 	endpoint=${APKMIRROR_CFB_URL:-http://127.0.0.1:8000/html}
 	cookies_endpoint=${APKMIRROR_CFB_COOKIES_URL:-"${endpoint%/html}/cookies"}
 	command -v jq >/dev/null 2>&1 || {
 		wpr "jq is required for the APKMirror CloudflareBypass fallback."
 		return 1
 	}
-	html=$(curl --connect-timeout 5 --max-time 180 -fsSG \
-		--data-urlencode "url=$url" "$endpoint" 2>/dev/null) || {
+	mkdir -p "$session_dir" || return 1
+	headers_file=$(mktemp "${session_dir}/apkmirror-cfb-headers.XXXXXX") || return 1
+	html_file=$(mktemp "${session_dir}/apkmirror-cfb-html.XXXXXX") || {
+		rm -f "$headers_file"
+		return 1
+	}
+	if ! curl --connect-timeout 5 --max-time 180 -fsSG \
+		--data-urlencode "url=$url" "$endpoint" -D "$headers_file" -o "$html_file" 2>/dev/null; then
+		rm -f "$headers_file" "$html_file"
 		wpr "CloudflareBypassForScraping could not fetch: $url"
 		return 1
-	}
-	[ -n "$html" ] || {
-		wpr "CloudflareBypassForScraping returned an empty response for: $url"
-		return 1
-	}
+	fi
+	html=$(cat "$html_file")
+	html_user_agent=$(grep -i '^x-cf-bypasser-user-agent:' "$headers_file" | tail -1 | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r')
+	rm -f "$headers_file" "$html_file"
 	APKMIRROR_LAST_RESPONSE=$html
 	_apkmirror_is_hard_block_html "$html" && APKMIRROR_HARD_BLOCK=1
-	if _apkmirror_is_challenge_html "$html"; then
-		wpr "CloudflareBypassForScraping returned a Cloudflare challenge page for: $url"
+	if ! _apkmirror_is_usable_html "$html"; then
+		wpr "CloudflareBypassForScraping returned an empty, unrelated or challenge page for: $url"
+		return 1
+	fi
+	if [ -z "$html_user_agent" ]; then
+		wpr "CloudflareBypassForScraping /html response did not expose its browser User-Agent."
 		return 1
 	fi
 	cookie_response=$(curl --connect-timeout 5 --max-time 180 -fsSG \
 		--data-urlencode "url=$url" "$cookies_endpoint" 2>/dev/null) || cookie_response=""
-	cookies=$(jq -r '(.cookies // {}) | to_entries | map("\(.key)=\(.value)") | join("; ")' <<<"$cookie_response" 2>/dev/null)
-	user_agent=$(jq -r '.user_agent // empty' <<<"$cookie_response" 2>/dev/null)
-	mkdir -p "$session_dir"
-	printf '%s' "$cookies" > "$session_dir/apkmirror-cookies.txt"
-	printf '%s' "$user_agent" > "$session_dir/apkmirror-user-agent.txt"
+	if ! jq -e '(.cookies | type == "object" and length > 0) and (.user_agent | type == "string" and length > 0)' <<<"$cookie_response" >/dev/null 2>&1; then
+		wpr "CloudflareBypassForScraping returned HTML but no complete APKMirror cookie/User-Agent session."
+		return 1
+	fi
+	cookies=$(jq -r '.cookies | to_entries | map("\(.key)=\(.value)") | join("; ")' <<<"$cookie_response")
+	user_agent=$(jq -r '.user_agent' <<<"$cookie_response")
+	if [ "$user_agent" != "$html_user_agent" ]; then
+		wpr "CloudflareBypassForScraping /html and /cookies returned different User-Agents; refusing a mismatched session."
+		return 1
+	fi
+	_apkmirror_write_session "$cookies" "$user_agent" || return 1
 	APKMIRROR_RESPONSE=$html
 }
 
+_apkmirror_write_html() {
+	local response=$1 output=$2 tmp
+	if ! _apkmirror_is_usable_html "$response"; then return 1; fi
+	if [ "$output" = "-" ]; then printf '%s\n' "$response"; return 0; fi
+	tmp=$(mktemp "$(dirname "$output")/tmp.$(basename "$output").XXXXXX") || return 1
+	if ! printf '%s' "$response" > "$tmp"; then rm -f "$tmp"; return 1; fi
+	mv -f "$tmp" "$output"
+}
+
 apkmirror_req() {
-	local url=$1 output=$2 response tmp cookie_header="" user_agent=""
+	local url=$1 output=$2 response="" tmp="" cookie_header="" user_agent=""
 	local session_dir=${TEMP_DIR:-/tmp}
+	local test_method=${APKMIRROR_TEST_HTML_METHOD:-auto}
 	APKMIRROR_LAST_RESPONSE=""
 	APKMIRROR_HARD_BLOCK=0
 	[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
 	[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
-	if [ -n "$cookie_header" ]; then
-		response=$(_req "$url" - \
-			-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
-			-H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
-			-H "Accept-Language: en-US,en;q=0.9" \
-			-H "Cookie: $cookie_header" 2>/dev/null) || response=""
-	else
-		response=$(req "$url" - 2>/dev/null) || response=""
-	fi
-	if [ -n "$response" ] && _apkmirror_is_challenge_html "$response"; then
-		APKMIRROR_LAST_RESPONSE=$response
-		_apkmirror_is_hard_block_html "$response" && APKMIRROR_HARD_BLOCK=1
-		wpr "Direct APKMirror request returned a Cloudflare challenge page: $url"
-		response=""
-	fi
-	if [ -z "$response" ]; then
-		wpr "Direct APKMirror request failed; trying FlareSolverr: $url"
-		if _apkmirror_flaresolverr_get "$url"; then
-			response=$APKMIRROR_RESPONSE
-		else
-			wpr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
-			if _apkmirror_cloudflarebypass_get "$url"; then
-				response=$APKMIRROR_RESPONSE
+
+	case "$test_method" in
+		direct)
+			pr "APKMirror validation: forcing Direct HTTP for HTML: $url"
+			if [ -n "$cookie_header" ]; then
+				response=$(_req "$url" - -H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" -H "Cookie: $cookie_header" 2>/dev/null) || response=""
 			else
-				if [ "$APKMIRROR_HARD_BLOCK" = 1 ] || _apkmirror_is_hard_block_html "$APKMIRROR_LAST_RESPONSE"; then
-					wpr "HTTP solvers received an explicit APKMirror block; trying the isolated CloakBrowser session before abandoning APKMirror."
+				response=$(req "$url" - 2>/dev/null) || response=""
+			fi
+			;;
+		flaresolverr)
+			pr "APKMirror validation: forcing FlareSolverr for HTML: $url"
+			_apkmirror_flaresolverr_get "$url" || return 1
+			response=$APKMIRROR_RESPONSE
+			;;
+		cfb)
+			pr "APKMirror validation: forcing CloudflareBypassForScraping for HTML: $url"
+			_apkmirror_cloudflarebypass_get "$url" || return 1
+			response=$APKMIRROR_RESPONSE
+			;;
+		http|curl_cffi|cloudscraper|translate|relay)
+			local relay_html helper_mode=$test_method
+			[ "$helper_mode" = relay ] && helper_mode=html
+			relay_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+			pr "APKMirror validation: forcing APKMirror HTTP fallback ($test_method): $url"
+			if ! python3 scripts/apkmirror_http_fallback.py "$helper_mode" "$url" "$relay_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" || [ ! -s "$relay_html" ]; then
+				rm -f "$relay_html"
+				return 1
+			fi
+			response=$(cat "$relay_html")
+			rm -f "$relay_html"
+			;;
+		cloakbrowser)
+			local browser_html
+			browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+			pr "APKMirror validation: forcing CloakBrowser for HTML: $url"
+			if ! python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" || [ ! -s "$browser_html" ]; then rm -f "$browser_html"; return 1; fi
+			response=$(cat "$browser_html")
+			rm -f "$browser_html"
+			;;
+		auto)
+			# 1. Direct HTTP, reusing an existing session when available.
+			if [ -n "$cookie_header" ]; then
+				response=$(_req "$url" - -H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" -H "Cookie: $cookie_header" 2>/dev/null) || response=""
+			else
+				response=$(req "$url" - 2>/dev/null) || response=""
+			fi
+			if [ -n "$response" ] && ! _apkmirror_is_usable_html "$response"; then
+				APKMIRROR_LAST_RESPONSE=$response
+				_apkmirror_is_hard_block_html "$response" && APKMIRROR_HARD_BLOCK=1
+				response=""
+			fi
+			# 2-3. curl_cffi then CloudScraper, deliberately without Translate.
+			if [ -z "$response" ] && command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
+				tmp=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+				wpr "Direct HTTP failed; trying curl_cffi and CloudScraper: $url"
+				if python3 scripts/apkmirror_http_fallback.py http "$url" "$tmp" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" && [ -s "$tmp" ] && ! _apkmirror_is_challenge_html "$(cat "$tmp")"; then
+					response=$(cat "$tmp")
+					pr "APKMirror curl_cffi/CloudScraper fallback returned a usable page." >&2
 				fi
+				rm -f "$tmp"
+			fi
+			# 4. FlareSolverr.
+			if [ -z "$response" ]; then
+				wpr "curl_cffi/CloudScraper failed; trying FlareSolverr: $url"
+				if _apkmirror_flaresolverr_get "$url"; then response=$APKMIRROR_RESPONSE; fi
+			fi
+			# 5. CloudflareBypassForScraping.
+			if [ -z "$response" ]; then
+				wpr "FlareSolverr failed; trying CloudflareBypassForScraping: $url"
+				if _apkmirror_cloudflarebypass_get "$url"; then response=$APKMIRROR_RESPONSE; fi
+			fi
+			# 6. Google Translate relay.
+			if [ -z "$response" ] && command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
+				tmp=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
+				wpr "HTTP solvers failed; trying Google Translate relay: $url"
+				if python3 scripts/apkmirror_http_fallback.py translate "$url" "$tmp" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" && [ -s "$tmp" ] && ! _apkmirror_is_challenge_html "$(cat "$tmp")"; then
+					response=$(cat "$tmp")
+					pr "Google Translate relay returned a usable APKMirror page." >&2
+				fi
+				rm -f "$tmp"
+			fi
+			# 7. CloakBrowser is the final page fallback.
+			if [ -z "$response" ]; then
 				local browser_html
 				browser_html=$(mktemp "${session_dir}/apkmirror-page.XXXXXX.html") || return 1
-				if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_cloak_download.py" ]; then
-					wpr "HTTP HTML methods failed; trying the CloakBrowser page fallback: $url"
-					if python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" &&
-						[ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
-						response=$(cat "$browser_html")
-						pr "CloakBrowser returned a non-challenge APKMirror HTML page." >&2
-					else
-						rm -f "$browser_html"
-						epr "All APKMirror HTML methods failed for: $url"
-						return 1
-					fi
-					rm -f "$browser_html"
-				else
-					epr "All APKMirror HTML methods failed for: $url"
-					return 1
+				wpr "All HTTP methods failed; trying CloakBrowser: $url"
+				if python3 scripts/apkmirror_cloak_download.py html "$url" "$browser_html" "$session_dir/apkmirror-cookies.txt" "$session_dir/apkmirror-user-agent.txt" && [ -s "$browser_html" ] && ! _apkmirror_is_challenge_html "$(cat "$browser_html")"; then
+					response=$(cat "$browser_html")
+					pr "CloakBrowser returned a usable APKMirror HTML page." >&2
 				fi
+				rm -f "$browser_html"
 			fi
-		fi
-	fi
-	if [ "$output" = "-" ]; then
-		printf '%s\n' "$response"
-		return 0
-	fi
-	tmp="$(dirname "$output")/tmp.$(basename "$output").$$"
-	if ! printf '%s' "$response" > "$tmp"; then
-		rm -f "$tmp"
+			;;
+		*)
+			epr "Invalid APKMIRROR_TEST_HTML_METHOD: $test_method"
+			return 2
+			;;
+	esac
+	if ! _apkmirror_is_usable_html "$response"; then
+		epr "APKMirror HTML method '$test_method' did not return a usable page: $url"
 		return 1
 	fi
-	mv -f "$tmp" "$output"
+	_apkmirror_write_html "$response" "$output"
 }
 
 apkmirror_download() {
 	local url=$1 output=$2 referer=${3:-https://www.apkmirror.com/}
-	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent request_ok browser_tmp
+	local session_dir=${TEMP_DIR:-/tmp} attempt cookie_header user_agent browser_tmp
+	local binary_method=${APKMIRROR_TEST_BINARY_METHOD:-auto}
 	(
 		flock 9 || exit 1
-		if [ -s "$output" ] && _validate_download_file "$output" "$output"; then _write_download_digest "$output"; exit 0; fi
-		for attempt in 1 2; do
-			cookie_header=""
-			user_agent=""
-			[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
-			[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
-			case "$url" in
-				https://apkmirror.com/*|https://*.apkmirror.com/*) ;;
-				*) cookie_header="" ;;
-			esac
-			rm -f "$output"
-			if [ -n "$cookie_header" ]; then
-				_req "$url" "$output" \
-					-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
-					-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header" 2>/dev/null && [ -s "$output" ] && exit 0
-			else
-				req "$url" "$output" 2>/dev/null && [ -s "$output" ] && exit 0
+		if [ "${APKMIRROR_TEST_FORCE_BROWSER_DOWNLOAD:-0}" = "1" ]; then binary_method=cloakbrowser; fi
+		case "$binary_method" in
+			auto|direct|translate|cloakbrowser) ;;
+			*) epr "Invalid APKMIRROR_TEST_BINARY_METHOD: $binary_method"; exit 2 ;;
+		esac
+		# Forced methods must perform a fresh request; otherwise a valid cached
+		# APK silently makes every isolated method test pass without running it.
+		if [ "$binary_method" = "auto" ] && [ -s "$output" ] && _validate_download_file "$output" "$output"; then
+			_write_download_digest "$output"
+			exit $?
+		fi
+		# Never let a stale/invalid prior file survive a forced method or a failed retry.
+		rm -f "$output" "${output}.sha256"
+		if [ "$binary_method" = "cloakbrowser" ]; then
+			browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
+			rm -f "$browser_tmp"
+			if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_cloak_download.py" ] &&
+				python3 scripts/apkmirror_cloak_download.py download "$url" "$referer" "$browser_tmp" &&
+				_validate_download_file "$browser_tmp" "$output"; then
+				mv -f "$browser_tmp" "$output" || exit 1
+				_write_download_digest "$output" || exit 1
+				pr "Forced APKMirror CloakBrowser download validation succeeded."
+				exit 0
 			fi
-			rm -f "$output"
-			if [ "$attempt" -eq 1 ]; then
-				wpr "APKMirror download rejected; refreshing browser session from: $referer"
-				apkmirror_req "$referer" - >/dev/null || break
+			rm -f "$browser_tmp"
+			epr "Forced APKMirror CloakBrowser download validation failed."
+			exit 1
+		fi
+		if [ "$binary_method" != "translate" ]; then
+			for attempt in 1 2; do
+				cookie_header=""
+				user_agent=""
+				[ -f "$session_dir/apkmirror-cookies.txt" ] && cookie_header=$(cat "$session_dir/apkmirror-cookies.txt")
+				[ -f "$session_dir/apkmirror-user-agent.txt" ] && user_agent=$(cat "$session_dir/apkmirror-user-agent.txt")
+				case "$url" in
+					https://apkmirror.com/*|https://*.apkmirror.com/*) ;;
+					*) cookie_header="" ;;
+				esac
+				rm -f "$output"
+				if [ -n "$cookie_header" ]; then
+					_req "$url" "$output" \
+						-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
+						-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header" 2>/dev/null && [ -s "$output" ] && exit 0
+				else
+					req "$url" "$output" -H "Referer: $referer" 2>/dev/null && [ -s "$output" ] && exit 0
+				fi
+				rm -f "$output"
+				if [ "$attempt" -eq 1 ]; then
+					wpr "APKMirror download rejected; refreshing browser session from: $referer"
+					apkmirror_req "$referer" - >/dev/null || break
+				fi
+			done
+			if [ "$binary_method" = "direct" ]; then
+				epr "Forced APKMirror direct binary download failed: $url"
+				exit 1
 			fi
-		done
+		fi
+		if [ "$binary_method" != "direct" ]; then
+			local cdn_url=""
+			if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_http_fallback.py" ]; then
+				wpr "APKMirror binary HTTP download failed or was skipped; trying the Google Translate signed-CDN resolver."
+				cdn_url=$(python3 scripts/apkmirror_http_fallback.py resolve "$url" 2>/dev/null) || cdn_url=""
+				if [[ "$cdn_url" == https://*.r2.cloudflarestorage.com/* ]]; then
+					if _req "$cdn_url" "$output" -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -H "Accept: */*" -H "Referer: https://www.apkmirror.com/" 2>/dev/null &&
+						_validate_download_file "$output" "$output"; then
+							_write_download_digest "$output" || exit 1
+							pr "APKMirror signed R2 CDN URL resolved through Google Translate and downloaded directly."
+							exit 0
+					fi
+				fi
+			fi
+			if [ "$binary_method" = "translate" ]; then
+				epr "Forced APKMirror Translate binary download failed: $url"
+				exit 1
+			fi
+		fi
 		browser_tmp=$(mktemp "${output}.browser.part.XXXXXX") || exit 1
 		rm -f "$browser_tmp"
 		if command -v python3 >/dev/null 2>&1 && [ -f "scripts/apkmirror_cloak_download.py" ]; then
@@ -667,7 +803,7 @@ apkmirror_download() {
 			wpr "CloakBrowser browser fallback did not produce a valid APKMirror download."
 		fi
 		rm -f "$browser_tmp"
-		epr "APKMirror binary download failed after HTTP retries and browser fallback: $url"
+		epr "APKMirror binary download failed after the selected HTTP and browser methods: $url"
 		exit 1
 	) 9>"$session_dir/apkmirror-download.lock"
 }
@@ -890,10 +1026,16 @@ apkmirror_apk_download_blocked() {
 	grep -Eiq 'cannot offer a direct APK download|direct APK download[^[:alnum:]]*(is )?not available|direct download[^[:alnum:]]*(is )?not available' <<<"$1"
 }
 
+_apkmirror_is_site_url() {
+	local url=${1,,}
+	[[ "$url" =~ ^https://([a-z0-9-]+\.)*apkmirror\.com/ ]]
+}
+
 apkmirror_download_button() {
 	local page_html=$1 artifact_type=$2 href
 	while IFS= read -r href; do
 		[ -n "$href" ] || continue
+		_apkmirror_is_site_url "$href" || continue
 		case "$artifact_type:$href" in
 			APK:*forcebaseapk*) printf '%s\n' "$href"; return 0 ;;
 			BUNDLE:*) [[ "$href" == *forcebaseapk* ]] || { printf '%s\n' "$href"; return 0; } ;;
@@ -904,11 +1046,11 @@ apkmirror_download_button() {
 	# This fallback applies to both APK and BUNDLE; final bytes are validated later.
 	if [ "$artifact_type" != "DIRECT" ]; then
 		href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1)
-		if [ -n "$href" ]; then printf '%s\n' "$href"; return 0; fi
+		if [ -n "$href" ] && _apkmirror_is_site_url "$href"; then printf '%s\n' "$href"; return 0; fi
 	fi
 	if [ "$artifact_type" = "DIRECT" ]; then
 		href=$(printf '%s' "$page_html" | $HTMLQ --base https://www.apkmirror.com --attribute href "a.btn" | head -1)
-		[ -n "$href" ] || return 1
+		[ -n "$href" ] && _apkmirror_is_site_url "$href" || return 1
 		printf '%s\n' "$href"
 		return 0
 	fi
@@ -928,7 +1070,7 @@ apkmirror_final_download_url() {
 	if [ -z "$href" ]; then
 		href=$(grep -oP '<a\b(?=[^>]*\brel=["\x27]nofollow["\x27])[^>]*\bhref=["\x27]\K[^"\x27]+' <<<"$page_html" | head -1)
 	fi
-	[ -n "$href" ] || return 1
+	[ -n "$href" ] && _apkmirror_is_site_url "$href" || return 1
 	printf '%s\n' "${href//&amp;/&}"
 }
 
@@ -959,7 +1101,14 @@ dl_apkmirror() {
 		# Prefer a standalone APK. If it is not a verifiable signed APK, try the
 		# original split bundle before giving up; the caller still enforces sig.txt.
 		local type candidate_url download_referer candidate_resp candidate_page candidate_download
-		for type in APK BUNDLE; do
+		local -a artifact_types=(APK BUNDLE)
+		case "${APKMIRROR_TEST_ARTIFACT_FORMAT:-auto}" in
+			auto) ;;
+			apk) artifact_types=(APK) ;;
+			apkm) artifact_types=(BUNDLE) ;;
+			*) epr "Invalid APKMIRROR_TEST_ARTIFACT_FORMAT"; return 2 ;;
+		esac
+		for type in "${artifact_types[@]}"; do
 			candidate_url=$(apkmirror_search "$resp" "$dpi" "$arch" "$type") || {
 				wpr "APKMirror has no matching $type variant for arch='$arch' dpi='$dpi'; checking next format."
 				continue
@@ -1012,6 +1161,10 @@ dl_apkmirror() {
 				rm -f "$output" "${output}.apkm" "${output}.sha256"
 			fi
 		done
+		return 1
+	fi
+	if [ "${APKMIRROR_TEST_ARTIFACT_FORMAT:-auto}" = apkm ]; then
+		epr "Forced APKM validation requires an APKMirror variants table; refusing the standalone APK fallback."
 		return 1
 	fi
 	# A direct download page is accepted only when it explicitly exposes

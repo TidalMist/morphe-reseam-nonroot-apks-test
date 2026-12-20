@@ -3,10 +3,13 @@ name: Build validation
 on:
   push:
     branches:
-      - jhc-sync-reseam
-  pull_request:
-    branches:
-      - jhc-sync-reseam
+      - integration/apkmirror-reseam-best-of
+    paths:
+      - 'utils.sh'
+      - 'build.sh'
+      - 'lib/**'
+      - 'scripts/**'
+      - '.github/workflows/validate.yml'
   workflow_dispatch:
 
 permissions:
@@ -33,6 +36,8 @@ jobs:
           done
       - name: Python tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Python helper syntax
+        run: python3 -m py_compile scripts/apkmirror_cloak_download.py scripts/apkmirror_http_fallback.py
       - name: Download validation regression tests
         run: bash scripts/test_download_validation.sh
       - name: Whitespace validation

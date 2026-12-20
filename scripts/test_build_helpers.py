@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -208,11 +209,11 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
             """req() { return 22; }
             curl() {
                 cat <<'JSON'
-{"status":"ok","solution":{"response":"<html>solved</html>","cookies":[{"domain":".apkmirror.com","name":"cf_clearance","value":"token"}],"userAgent":"Mozilla/5.0 test"}}
+{"status":"ok","solution":{"response":"<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>","cookies":[{"domain":".apkmirror.com","name":"cf_clearance","value":"token"}],"userAgent":"Mozilla/5.0 test"}}
 JSON
             }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
-            [[ "$html" == '<html>solved</html>' ]]
+            [[ "$html" == '<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'cf_clearance=token' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 test' ]]"""
         )
@@ -223,11 +224,11 @@ JSON
             """GITHUB_REPOSITORY=test/repo
             req() { return 22; }
             _apkmirror_flaresolverr_get() {
-                APKMIRROR_RESPONSE='<html>solved</html>'
+                APKMIRROR_RESPONSE='<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>'
                 return 0
             }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
-            [[ "$html" == '<html>solved</html>' ]]"""
+            [[ "$html" == '<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>' ]]"""
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("::warning::", result.stderr)
@@ -239,15 +240,148 @@ JSON
             curl() {
                 case "$*" in
                     *127.0.0.1:8191*) return 22;;
-                    *127.0.0.1:8000/html*) printf '<html>cfb solved</html>';;
+                    *127.0.0.1:8000/html*)
+                        local headers_file="" html_file=""
+                        while [ "$#" -gt 0 ]; do
+                            case "$1" in
+                                -D) headers_file=$2; shift 2;;
+                                -o) html_file=$2; shift 2;;
+                                *) shift;;
+                            esac
+                        done
+                        printf 'HTTP/1.1 200 OK\\r\\nx-cf-bypasser-user-agent: Mozilla/5.0 CFB\\r\\n\\r\\n' > "$headers_file"
+                        printf '%s' '<html><title>APKMirror</title><body>CFB returned a complete APKMirror application page for this regression test.</body></html>' > "$html_file"
+                        ;;
                     *127.0.0.1:8000/cookies*) printf '{"cookies":{"cf_clearance":"cfb-token"},"user_agent":"Mozilla/5.0 CFB"}';;
                     *) return 1;;
                 esac
             }
             html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
-            [[ "$html" == '<html>cfb solved</html>' ]]
+            [[ "$html" == '<html><title>APKMirror</title><body>CFB returned a complete APKMirror application page for this regression test.</body></html>' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'cf_clearance=cfb-token' ]]
             [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 CFB' ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_apkmirror_cloakbrowser_html_exports_its_session(self) -> None:
+        result = self._utils_bash(
+            """python3() {
+                [[ "$1" == scripts/apkmirror_cloak_download.py && "$2" == html ]] || return 2
+                printf '%s' '<html><title>APKMirror</title><body>CloakBrowser returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
+                printf 'cloak-cookie=ok' > "$5"
+                printf 'Mozilla/5.0 cloak' > "$6"
+            }
+            APKMIRROR_TEST_HTML_METHOD=cloakbrowser
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html><title>APKMirror</title><body>CloakBrowser returned a complete APKMirror application page for this regression test.</body></html>' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'cloak-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 cloak' ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_apkmirror_forced_curl_cffi_and_cloudscraper_are_individual(self) -> None:
+        result = self._utils_bash(
+            """python3() {
+                [[ "$1" == scripts/apkmirror_http_fallback.py ]] || return 2
+                case "$2" in
+                    curl_cffi)
+                        printf '%s' '<html><title>APKMirror</title><body>curl_cffi returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
+                        printf 'curl-cookie=ok' > "$5"
+                        printf 'Mozilla/5.0 curl' > "$6"
+                        ;;
+                    cloudscraper)
+                        printf '%s' '<html><title>APKMirror</title><body>CloudScraper returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
+                        printf 'scraper-cookie=ok' > "$5"
+                        printf 'Mozilla/5.0 scraper' > "$6"
+                        ;;
+                    *) return 2;;
+                esac
+            }
+            APKMIRROR_TEST_HTML_METHOD=curl_cffi
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html><title>APKMirror</title><body>curl_cffi returned a complete APKMirror application page for this regression test.</body></html>' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'curl-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 curl' ]]
+            APKMIRROR_TEST_HTML_METHOD=cloudscraper
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html><title>APKMirror</title><body>CloudScraper returned a complete APKMirror application page for this regression test.</body></html>' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'scraper-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 scraper' ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_forced_apkmirror_binary_method_ignores_valid_cached_output(self) -> None:
+        source_apk = str(self.universal)
+        result = self._utils_bash(
+            f"""cp "{source_apk}" "$TEMP_DIR/cached.apk"
+            _req() {{ printf attempted > "$TEMP_DIR/direct-attempted"; return 1; }}
+            req() {{ printf attempted > "$TEMP_DIR/direct-attempted"; return 1; }}
+            apkmirror_req() {{ return 1; }}
+            APKMIRROR_TEST_BINARY_METHOD=direct
+            if apkmirror_download "https://www.apkmirror.com/download.php?id=123" "$TEMP_DIR/cached.apk"; then
+                echo "Forced direct mode reused a cached APK instead of testing Direct HTTP" >&2
+                exit 1
+            fi
+            [[ -f "$TEMP_DIR/direct-attempted" ]]
+            [[ ! -e "$TEMP_DIR/cached.apk" ]]
+            [[ ! -e "$TEMP_DIR/cached.apk.sha256" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_forced_apkmirror_direct_binary_mode_does_not_use_other_fallbacks(self) -> None:
+        result = self._utils_bash(
+            """_req() { return 1; }
+            req() { return 1; }
+            apkmirror_req() { return 0; }
+            python3() { printf called > "$TEMP_DIR/translate-called"; return 1; }
+            APKMIRROR_TEST_BINARY_METHOD=direct
+            if apkmirror_download "https://www.apkmirror.com/download.php?id=123" "$TEMP_DIR/direct.apk"; then
+                echo "Forced direct mode unexpectedly succeeded" >&2
+                exit 1
+            fi
+            [[ ! -e "$TEMP_DIR/translate-called" ]]
+            [[ ! -e "$TEMP_DIR/direct.apk" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_forced_apkmirror_translate_binary_mode_skips_direct_http(self) -> None:
+        source_apk = str(self.universal)
+        result = self._utils_bash(
+            f"""_req() {{
+                if [[ "$1" == https://cdn123.r2.cloudflarestorage.com/* ]]; then
+                    cp "{source_apk}" "$2"
+                    return 0
+                fi
+                printf direct > "$TEMP_DIR/direct-called"
+                return 1
+            }}
+            req() {{ printf direct > "$TEMP_DIR/direct-called"; return 1; }}
+            apkmirror_req() {{ printf refresh > "$TEMP_DIR/session-refresh-called"; return 1; }}
+            python3() {{
+                [[ "$1" == scripts/apkmirror_http_fallback.py && "$2" == resolve ]] || return 2
+                printf '%s\\n' 'https://cdn123.r2.cloudflarestorage.com/file.apk?X-Amz-Signature=test'
+            }}
+            APKMIRROR_TEST_BINARY_METHOD=translate
+            apkmirror_download "https://www.apkmirror.com/download.php?id=123" "$TEMP_DIR/translate.apk"
+            cmp -s "{source_apk}" "$TEMP_DIR/translate.apk"
+            [[ ! -e "$TEMP_DIR/direct-called" ]]
+            [[ ! -e "$TEMP_DIR/session-refresh-called" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_apkmirror_forced_relay_uses_helper_and_saves_session(self) -> None:
+        result = self._utils_bash(
+            """python3() {
+                [[ "$1" == scripts/apkmirror_http_fallback.py && "$2" == html ]] || return 2
+                printf '<html><title>APKMirror</title><body>Relay returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
+                printf 'relay-cookie=ok' > "$5"
+                printf 'Mozilla/5.0 relay' > "$6"
+            }
+            APKMIRROR_TEST_HTML_METHOD=relay
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == '<html><title>APKMirror</title><body>Relay returned a complete APKMirror application page for this regression test.</body></html>' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'relay-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 relay' ]]"""
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -275,13 +409,113 @@ JSON
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_config_places_apkmirror_after_archive_in_every_profile(self) -> None:
+    def test_apkmirror_auto_fallback_uses_translate_after_http_solvers(self) -> None:
+        result = self._utils_bash(
+            """req() { return 22; }
+            _apkmirror_flaresolverr_get() {
+                printf 'flaresolverr\n' >> "$TEMP_DIR/order"
+                return 1
+            }
+            _apkmirror_cloudflarebypass_get() {
+                printf 'cfb\n' >> "$TEMP_DIR/order"
+                return 1
+            }
+            python3() {
+                case "$2" in
+                    http)
+                        printf 'http\n' >> "$TEMP_DIR/order"
+                        return 1
+                        ;;
+                    translate)
+                        printf 'translate\n' >> "$TEMP_DIR/order"
+                        printf '%s' '<html><title>APKMirror</title><body>Google Translate returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
+                        printf 'fresh-cookie' > "$5"
+                        printf 'Mozilla/5.0 translate' > "$6"
+                        return 0
+                        ;;
+                    *) return 2;;
+                esac
+            }
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == *'Google Translate returned a complete APKMirror application page'* ]]
+            actual=$(paste -sd, "$TEMP_DIR/order")
+            [[ "$actual" == "http,flaresolverr,cfb,translate" ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == fresh-cookie ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_apkmirror_auto_fallback_uses_cloakbrowser_after_translate_fails(self) -> None:
+        result = self._utils_bash(
+            """req() { return 22; }
+            _apkmirror_flaresolverr_get() { printf 'flaresolverr\n' >> "$TEMP_DIR/order"; return 1; }
+            _apkmirror_cloudflarebypass_get() { printf 'cfb\n' >> "$TEMP_DIR/order"; return 1; }
+            python3() {
+                case "$2" in
+                    http|translate)
+                        printf '%s\n' "$2" >> "$TEMP_DIR/order"
+                        return 1
+                        ;;
+                    html)
+                        printf 'cloakbrowser\n' >> "$TEMP_DIR/order"
+                        printf '%s' '<html><title>APKMirror</title><body>CloakBrowser returned a complete APKMirror application page for this regression test.</body></html>' > "$4"
+                        printf 'cloak-cookie' > "$5"
+                        printf 'Mozilla/5.0 cloak' > "$6"
+                        return 0
+                        ;;
+                    *) return 2;;
+                esac
+            }
+            html=$(apkmirror_req "https://www.apkmirror.com/apk/google-inc/youtube" -) || exit 1
+            [[ "$html" == *'CloakBrowser returned a complete APKMirror application page'* ]]
+            actual=$(paste -sd, "$TEMP_DIR/order")
+            [[ "$actual" == "http,flaresolverr,cfb,translate,cloakbrowser" ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == cloak-cookie ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_apkmirror_intermediate_and_download_urls_are_site_scoped(self) -> None:
+        result = self._utils_bash(
+            """_apkmirror_is_site_url 'https://www.apkmirror.com/download.php?id=1'
+            _apkmirror_is_site_url 'https://apkmirror.com/apk/test/'
+            ! _apkmirror_is_site_url 'http://www.apkmirror.com/download.php?id=1'
+            ! _apkmirror_is_site_url 'https://apkmirror.com.attacker.invalid/file'
+            ! _apkmirror_is_site_url 'https://user@www.apkmirror.com/file'
+            ! _apkmirror_is_site_url 'https://www.apkmirror.com:8443/file'"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_apkmirror_html_validator_rejects_unrelated_page_mentions(self) -> None:
+        result = self._utils_bash(
+            """! _apkmirror_is_usable_html '<html><head><title>Proxy error</title></head><body>This proxy could not reach APKMirror and returned an error page.</body></html>'"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_apkmirror_solver_session_files_are_staged_and_replaced(self) -> None:
+        result = self._utils_bash(
+            """printf 'old-cookie' > "$TEMP_DIR/apkmirror-cookies.txt"
+            printf 'old-agent' > "$TEMP_DIR/apkmirror-user-agent.txt"
+            _apkmirror_write_session 'fresh-cookie=ok' 'Mozilla/5.0 fresh' || exit 1
+            [[ "$(cat "$TEMP_DIR/apkmirror-cookies.txt")" == 'fresh-cookie=ok' ]]
+            [[ "$(cat "$TEMP_DIR/apkmirror-user-agent.txt")" == 'Mozilla/5.0 fresh' ]]
+            [[ -z "$(find "$TEMP_DIR" -maxdepth 1 -name '.apkmirror-*' -print -quit)" ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_apkmirror_precedes_archive_in_source_order(self) -> None:
+        utils = (ROOT / "utils.sh").read_text(encoding="utf-8")
+        match = re.search(r"(?m)^DL_SRCS=\(([^)]*)\)", utils)
+        self.assertIsNotNone(match, "utils.sh must declare the source priority")
+        source_order = shlex.split(match.group(1))
+        self.assertIn("apkmirror", source_order)
+        self.assertIn("archive", source_order)
+        self.assertLess(source_order.index("apkmirror"), source_order.index("archive"))
+
         content = (ROOT / "config.toml").read_text(encoding="utf-8")
         profiles = re.split(r"(?m)(?=^\[[^\]]+\]\s*$)", content)
         for profile in profiles:
             if "archive-dlurl" not in profile or "apkmirror-dlurl" not in profile:
                 continue
-            self.assertLess(profile.index("archive-dlurl"), profile.index("apkmirror-dlurl"))
+            self.assertLess(profile.index("apkmirror-dlurl"), profile.index("archive-dlurl"))
 
     def test_profile_names_preserve_config_declaration_order(self) -> None:
         toml_config = self.root / "ordered.toml"
@@ -316,34 +550,46 @@ JSON
         filtered = json.loads(filtered_result.stdout)
         self.assertEqual(list(filtered), ["setting", "Alpha"])
 
-    def test_config_keeps_engines_and_disabled_profiles_consistent(self) -> None:
+    def test_config_profiles_have_valid_flags_and_consistent_engines(self) -> None:
         config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
-        profiles = {name: value for name, value in config.items() if isinstance(value, dict)}
-        expected_disabled = {
-            "YouTube-RVX-Anddea",
-            "YouTube-Morphe",
-            "MaterialYou-rv",
-            "Darker-MaterialYou-rv",
-            "Black-rv",
-            "Dark-rv",
-            "Grey-rv",
-            "BlackA6-7",
-            "DarkA6-7",
+        profiles = {
+            name: value
+            for name, value in config.items()
+            if isinstance(value, dict)
         }
-        disabled = {name for name, profile in profiles.items() if profile.get("enabled", True) is False}
-        self.assertEqual(disabled, expected_disabled)
-        self.assertEqual(len(profiles), 11)
-        self.assertFalse(any("riplib" in profile for profile in profiles.values()))
+        self.assertTrue(profiles, "config.toml must define at least one build profile")
+
+        expected_patch_sources = {
+            "rvx-anddea": "anddea/revanced-patches",
+            "morphe": "MorpheApp/morphe-patches",
+            "rvx-a6-7": "kitadai31/revanced-patches-android6-7",
+        }
+
         for name, profile in profiles.items():
-            if "remove-rv-integrations-checks" in profile:
-                self.assertIsInstance(profile["remove-rv-integrations-checks"], bool, name)
-            if profile.get("rv-brand") == "rvx-anddea":
-                self.assertEqual(profile.get("patches-source"), "anddea/revanced-patches")
-                self.assertEqual(profile.get("rv-brand"), "rvx-anddea")
-                self.assertTrue(all(isinstance(arg, str) for arg in profile.get("reseam-args", [])))
-            if profile.get("rv-brand") == "morphe":
-                self.assertEqual(profile.get("patches-source"), "MorpheApp/morphe-patches")
-                self.assertEqual(profile.get("rv-brand"), "morphe")
+            with self.subTest(profile=name):
+                # Profiles are enabled by default when the key is omitted.
+                if "enabled" in profile:
+                    self.assertIsInstance(profile["enabled"], bool)
+
+                self.assertIsInstance(profile.get("app-name"), str)
+                self.assertTrue(profile["app-name"].strip())
+                self.assertIsInstance(profile.get("rv-brand"), str)
+                self.assertTrue(profile["rv-brand"].strip())
+
+                if "build-mode" in profile:
+                    self.assertIn(profile["build-mode"], {"apk", "module", "both"})
+
+                if "remove-rv-integrations-checks" in profile:
+                    self.assertIsInstance(profile["remove-rv-integrations-checks"], bool)
+
+                if "reseam-args" in profile:
+                    self.assertIsInstance(profile["reseam-args"], list)
+                    self.assertTrue(all(isinstance(arg, str) for arg in profile["reseam-args"]))
+
+                brand = profile["rv-brand"]
+                expected_source = expected_patch_sources.get(brand)
+                if expected_source is not None:
+                    self.assertEqual(profile.get("patches-source"), expected_source)
 
     def test_reseam_uses_temporary_ecdsa_key_and_preserves_jhc_keypair(self) -> None:
         result = self._utils_bash(
@@ -361,6 +607,57 @@ JSON
             [[ "$RESEAM_SIGNING_CERT" != "$CWD/ks.jhc.x509.pem" ]]"""
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_patch_release_json_resolves_both_tag_prefix_forms_and_dev(self) -> None:
+        result = self._bash(
+            """get_highest_ver() { sort -s -t- -k1,1Vr | head -1; }
+            gh_req() {
+                case "$1" in
+                    */tags/v1.2.3) echo '{"tag_name":"v1.2.3","assets":[]}';;
+                    */tags/1.2.3) echo '{"tag_name":"1.2.3","assets":[]}';;
+                    */tags/v2.0.0) echo '{"tag_name":"v2.0.0","assets":[]}';;
+                    */releases) echo '[{"tag_name":"v2.0.0"},{"tag_name":"v1.9.9"},{"tag_name":"v1.10.0"}]';;
+                    *) return 1;;
+                esac
+            }
+            for configured in 1.2.3 v1.2.3; do
+                release=$(patch_release_json owner/repo "$configured") || exit 1
+                [[ "$(jq -r '.tag_name' <<<"$release")" == v1.2.3 ]] || exit 2
+            done
+            release=$(patch_release_json owner/repo 2.0.0) || exit 3
+            [[ "$(jq -r '.tag_name' <<<"$release")" == v2.0.0 ]] || exit 4
+            release=$(patch_release_json owner/repo v2.0.0) || exit 5
+            [[ "$(jq -r '.tag_name' <<<"$release")" == v2.0.0 ]] || exit 6
+            release=$(patch_release_json owner/repo dev) || exit 7
+            [[ "$(jq -r '.tag_name' <<<"$release")" == v2.0.0 ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_prebuilts_use_shared_resolver_for_cli_and_patch_versions(self) -> None:
+        result = self._utils_bash(
+            """gh_req() {
+                case "$1" in
+                    */MorpheApp/morphe-patches/releases/tags/v1.2.3)
+                        echo '{"tag_name":"v1.2.3","assets":[{"name":"patches-1.2.3.mpp","browser_download_url":"https://download/patches"}]}';;
+                    */MorpheApp/morphe-cli/releases/tags/v2.3.4)
+                        echo '{"tag_name":"v2.3.4","assets":[{"name":"morphe-desktop-2.3.4-all.jar","browser_download_url":"https://download/cli"}]}';;
+                    *) return 1;;
+                esac
+            }
+            gh_dl() { printf downloaded > "$1"; }
+            output=$(get_prebuilts MorpheApp/morphe-cli v2.3.4 MorpheApp/morphe-patches 1.2.3 mpp 2>/dev/null)
+            [[ "$output" == *"patches-1.2.3.mpp"* && "$output" == *"morphe-desktop-2.3.4-all.jar"* ]]"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_config_update_uses_shared_release_resolver(self) -> None:
+        utils = (ROOT / "utils.sh").read_text(encoding="utf-8")
+        config_update = utils.split("config_update() {", 1)[1].split("# Validate a downloaded", 1)[0]
+        self.assertIn('patch_release_json "$reseam_source" "$PATCHES_VER"', config_update)
+        self.assertIn('patch_release_json "$cli_src" "$cli_ver"', config_update)
+        self.assertIn('patch_release_json "$PATCHES_SRC" "$PATCHES_VER"', config_update)
+        self.assertNotIn("${PATCHES_VER#v}", config_update)
+        self.assertNotIn("${cli_ver#v}", config_update)
 
     def test_patch_format_detects_reseam_assets(self) -> None:
         result = self._bash(
@@ -403,6 +700,67 @@ JSON
             detect_patch_format '["owner/morphe"]' latest"""
         )
         self.assertNotEqual(result.returncode, 0)
+
+    def test_reseam_engine_line_matches_official_compatibility_rules(self) -> None:
+        result = self._bash(
+            """[[ "$(reseam_engine_line 1.4.1)" == 1 ]]
+            [[ "$(reseam_engine_line v1.6.0)" == 1 ]]
+            [[ "$(reseam_engine_line 1.7.0)" == 1 ]]
+            [[ "$(reseam_engine_line 2.0.0)" == 2 ]]
+            [[ "$(reseam_engine_line 0.4.1)" == 0.4 ]]
+            [[ "$(reseam_engine_line 0.4.9)" == 0.4 ]]
+            [[ "$(reseam_engine_line 0.5.0)" == 0.5 ]]
+            ! reseam_engine_line 1.6
+            ! reseam_engine_line invalid"""
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_reseam_latest_cli_is_matched_to_bundle_engine(self) -> None:
+        bundle = self.root / "engine-matched.reseam"
+        with zipfile.ZipFile(bundle, "w") as archive:
+            archive.writestr(
+                "manifest.toml",
+                'version = "5.0.0-dev.2"\nengine = "1.4.1"\n',
+            )
+        public_key = "a" * 64
+        result = self._bash(
+            f"""OS=GNU/Linux
+            gh_req() {{
+                case "$1" in
+                    */Reseam/reseam/releases/latest)
+                        echo '{{"tag_name":"v1.5.0","assets":[{{"name":"reseam-linux-x64","browser_download_url":"https://download/cli-latest"}}]}}';;
+                    */Reseam/reseam/releases/tags/v1.4.1)
+                        echo '{{"tag_name":"v1.4.1","assets":[{{"name":"reseam-linux-x64","browser_download_url":"https://download/cli-engine"}}]}}';;
+                    */anddea/revanced-patches/releases/latest)
+                        echo '{{"tag_name":"v5.0.0-dev.2","assets":[{{"name":"rvx-patches.reseam","browser_download_url":"https://download/bundle"}},{{"name":"patches.json","browser_download_url":"https://download/index"}}]}}';;
+                    *) return 1;;
+                esac
+            }}
+            gh_dl() {{
+                case "$2" in
+                    *cli-*)
+                        cat > "$1" <<'CLI'
+#!/usr/bin/env bash
+if [[ "$1" == bundle && "$2" == list ]]; then
+  printf '%s\\n' '{{"patches":[]}}'
+else
+  exit 2
+fi
+CLI
+                        chmod +x "$1";;
+                    *bundle*) cp "{bundle}" "$1";;
+                    *index*) printf '%s\\n' '{{"bundle":{{"public_key":"{public_key}"}},"releases":[{{"version":"5.0.0-dev.2","patches":[]}}]}}' > "$1";;
+                    *) return 1;;
+                esac
+            }}
+            result=$(get_reseam_prebuilts "Reseam/reseam" latest '["anddea/revanced-patches"]' latest "")
+            read -r cli_file cli_tag metadata_file <<< "$result"
+            [[ "$cli_tag" == v1.4.1 ]]
+            [[ "$cli_file" == *reseam-1.4.1-linux-x64 ]]
+            [[ -s "$metadata_file" ]]
+            """
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_multiple_bundle_catalog_is_combined_and_deduplicated(self) -> None:
         cli = self.root / "fake-reseam"

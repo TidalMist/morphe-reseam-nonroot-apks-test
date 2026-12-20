@@ -20,16 +20,19 @@ excluded-patches = ""
 remove-rv-integrations-checks = false
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 [YouTube-Darker-MaterialYou-RVX-Anddea]
+enabled = true
 app-name = "youtube-darker-materialyou"
 pkg-name = "com.google.android.youtube"
 version = "auto"
 patches-source = "anddea/revanced-patches"
+reseam-bundles = ["anddea/revanced-patches", "TidalMist/reseam-settings-editor"]
 patches-version = "dev"
 reseam-args = [
   "--option", "GmsCore support.gmsCoreVendorGroupId=app.revanced",
   "--option", "GmsCore support.packageNameYouTube=app.rvx.android.youtube",
   "--option", "Theme.darkThemeColor=@color/m3_ref_palette_dynamic_neutral_variant6",
   "--option", "Theme.lightThemeColor=@color/m3_ref_palette_dynamic_neutral_variant98",
+  "--option", 'app.custom.settingseditor.editSettings.changes=[{"key":"revanced_dark_theme","path":"/default","value":"custom"},{"key":"revanced_light_theme","path":"/default","value":"custom"}]',
 ]
 rv-brand = "rvx-anddea"
 
@@ -50,6 +53,7 @@ included-patches = "'Disable Play Store updates'"
 excluded-patches = "'Change header' 'Custom branding'"
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
 [YouTube-Darker-MaterialYou-Morphe]
+enabled = false
 app-name = "youtube-darker-materialyou"
 pkg-name = "com.google.android.youtube"
 version = "auto"
