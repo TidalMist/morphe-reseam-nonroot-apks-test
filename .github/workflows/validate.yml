@@ -1,6 +1,15 @@
 name: Build validation
 
 on:
+  push:
+    branches:
+      - integration/apkmirror-reseam-best-of
+    paths:
+      - 'utils.sh'
+      - 'build.sh'
+      - 'lib/**'
+      - 'scripts/**'
+      - '.github/workflows/validate.yml'
   workflow_dispatch:
 
 permissions:
