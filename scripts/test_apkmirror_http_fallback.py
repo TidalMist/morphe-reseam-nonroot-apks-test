@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import sys
 import tempfile
+from email.message import Message
+from io import BytesIO
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -22,6 +24,7 @@ from apkmirror_http_fallback import (  # noqa: E402
     is_signed_r2_url,
     log,
     rewrite_translated_links,
+    resolve_download,
     translate_url,
     untranslate_url,
     write_session,
@@ -92,6 +95,37 @@ class APKMirrorTranslateRelayTests(unittest.TestCase):
 
     def test_unknown_translated_hosts_are_not_rewritten(self) -> None:
         self.assertIsNone(untranslate_url("https://unknown-host.translate.goog/file"))
+
+    def test_resolve_download_closes_redirect_response(self) -> None:
+        location = (
+            "https://eb5e7388c3df147b74dd2379b7cf8323-r2-cloudflarestorage-com.translate.goog/"
+            "file.apkm?X-Amz-Signature=abc"
+        )
+
+        class TrackingHTTPError(HTTPError):
+            def __init__(self):
+                headers = Message()
+                headers["Location"] = location
+                super().__init__("https://www-apkmirror-com.translate.goog/download", 302, "Found", headers, BytesIO(b""))
+                self.closed = False
+
+            def close(self):
+                self.closed = True
+                super().close()
+
+        redirect = TrackingHTTPError()
+
+        class FakeOpener:
+            def open(self, request, timeout):
+                raise redirect
+
+        with patch("apkmirror_http_fallback.build_opener", return_value=FakeOpener()):
+            output = StringIO()
+            with redirect_stdout(output):
+                resolve_download("https://www.apkmirror.com/download.php?id=123")
+
+        self.assertTrue(redirect.closed)
+        self.assertIn("https://eb5e7388c3df147b74dd2379b7cf8323.r2.cloudflarestorage.com/file.apkm", output.getvalue())
 
     def test_signed_r2_urls_require_a_real_account_host_and_safe_authority(self) -> None:
         valid = "https://eb5e7388c3df147b74dd2379b7cf8323.r2.cloudflarestorage.com/file.apk?X-Amz-Signature=abc"

@@ -316,13 +316,16 @@ def resolve_download(url: str) -> str:
         try:
             response = opener.open(request, timeout=90)
         except HTTPError as redirect:
-            if redirect.code not in (301, 302, 303, 307, 308):
-                raise
-            location = redirect.headers.get("Location")
-            if not location:
-                raise RuntimeError("Translate relay redirect did not include a Location header")
-            final_url = urljoin(relay, location)
-            body = redirect.read(1_000_000).decode("utf-8", errors="replace")
+            try:
+                if redirect.code not in (301, 302, 303, 307, 308):
+                    raise
+                location = redirect.headers.get("Location")
+                if not location:
+                    raise RuntimeError("Translate relay redirect did not include a Location header")
+                final_url = urljoin(relay, location)
+                body = redirect.read(1_000_000).decode("utf-8", errors="replace")
+            finally:
+                redirect.close()
         else:
             with response:
                 final_url = response.geturl()
