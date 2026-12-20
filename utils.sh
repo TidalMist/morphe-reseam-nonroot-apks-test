@@ -462,8 +462,8 @@ _apkmirror_is_hard_block_html() {
 # Accept only a substantive APKMirror page; reject empty, unrelated and challenge HTML.
 _apkmirror_is_usable_html() {
 	local source=$1
-	[ "${#source}" -ge 80 ] || return 1
-	LC_ALL=C grep -Eiq '<title[^>]*>[^<]*apkmirror|<link[^>]+canonical[^>]+apkmirror[.]com' <<<"$source" || return 1
+	[ "\${#source}" -ge 80 ] || return 1
+	LC_ALL=C grep -Eiq '<title[^>]*>[^<]*apkmirror|<meta[^>]*(property|name)=["](og:site_name|application-name)["][^>]*content=["][^"]*apkmirror|<meta[^>]*content=["][^"]*apkmirror[^>]*(property|name)=["](og:site_name|application-name)["]|<link[^>]*rel=["]canonical["][^>]*href=["]https?://(www[.])?apkmirror[.]com/|<link[^>]*href=["]https?://(www[.])?apkmirror[.]com/[^>]*rel=["]canonical["]' <<<"$source" || return 1
 	! _apkmirror_is_challenge_html "$source"
 }
 
@@ -757,7 +757,7 @@ apkmirror_download() {
 						-H "User-Agent: ${user_agent:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}" \
 						-H "Accept: */*" -H "Referer: $referer" -H "Cookie: $cookie_header" 2>/dev/null && [ -s "$output" ] && exit 0
 				else
-					req "$url" "$output" 2>/dev/null && [ -s "$output" ] && exit 0
+					req "$url" "$output" -H "Referer: $referer" 2>/dev/null && [ -s "$output" ] && exit 0
 				fi
 				rm -f "$output"
 				if [ "$attempt" -eq 1 ]; then
