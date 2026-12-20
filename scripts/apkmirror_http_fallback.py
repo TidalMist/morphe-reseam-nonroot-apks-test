@@ -107,11 +107,11 @@ def is_usable_html(source: str) -> bool:
     identifies_apkmirror = (
         bool(re.search(r"<title[^>]*>[^<]*apkmirror", lowered))
         or bool(re.search(
-            r"<meta[^>]+(?:property|name)=[\"'](?:og:site_name|application-name)[\"'][^>]+content=[\"'][^\"']*apkmirror",
+            r"<meta\b(?=[^>]*\b(?:property|name)\s*=\s*['\"](?:og:site_name|application-name)['\"])(?=[^>]*\bcontent\s*=\s*['\"][^'\"]*apkmirror)",
             lowered,
         ))
         or bool(re.search(
-            r"<link[^>]+rel=[\"']canonical[\"'][^>]+href=[\"']https?://(?:www\.)?apkmirror\.com/",
+            r"<link\b(?=[^>]*\brel\s*=\s*['\"]canonical['\"])(?=[^>]*\bhref\s*=\s*['\"]https?://(?:www\.)?apkmirror\.com/)",
             lowered,
         ))
     )
@@ -121,7 +121,6 @@ def is_usable_html(source: str) -> bool:
         and identifies_apkmirror
         and not any(marker in lowered for marker in CHALLENGE_MARKERS + BLOCK_MARKERS)
     )
-
 
 CURL_CFFI_FINGERPRINTS = (
     ("chrome152", USER_AGENT.replace("Chrome/131.0.0.0", "Chrome/152.0.0.0")),
