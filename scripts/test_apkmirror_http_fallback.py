@@ -106,6 +106,27 @@ class APKMirrorTranslateRelayTests(unittest.TestCase):
         self.assertFalse(is_usable_html("<html><title>Just a moment</title>APKMirror</html>"))
         self.assertFalse(is_usable_html("<html>Sorry, you have been blocked by APKMirror</html>"))
 
+    def test_canonical_apkmirror_link_is_accepted_regardless_of_attribute_order(self) -> None:
+        body = "APKMirror canonical page content. " * 5
+        self.assertTrue(is_usable_html(
+            '<html><head><link href="https://www.apkmirror.com/apk/test/" rel="canonical"></head><body>' + body + '</body></html>'
+        ))
+        self.assertTrue(is_usable_html(
+            '<html><head><link rel="canonical" href="https://apkmirror.com/apk/test/"></head><body>' + body + '</body></html>'
+        ))
+        self.assertFalse(is_usable_html(
+            '<html><head><link rel="canonical" href="https://attacker.invalid/"></head><body>' + body + '</body></html>'
+        ))
+
+    def test_translate_rejects_non_https_credentials_and_custom_ports(self) -> None:
+        for url in (
+            "http://www.apkmirror.com/apk/test/",
+            "https://user@www.apkmirror.com/apk/test/",
+            "https://www.apkmirror.com:8443/apk/test/",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                translate_url(url)
+
     def test_normal_apkmirror_html_is_accepted(self) -> None:
         self.assertTrue(
             is_usable_html("<html><title>APKMirror application download page</title><body>Download APK for Android. This is a sufficiently complete normal page.</body></html>")

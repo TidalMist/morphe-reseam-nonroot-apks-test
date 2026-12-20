@@ -39,7 +39,18 @@ def log(message: str) -> None:
 
 def translate_url(url: str) -> str:
     parts = urlsplit(url)
-    host = parts.hostname or ""
+    try:
+        port = parts.port
+    except ValueError as error:
+        raise ValueError("Invalid APKMirror URL port") from error
+    host = (parts.hostname or "").lower()
+    if (
+        parts.scheme != "https"
+        or parts.username is not None
+        or parts.password is not None
+        or port not in (None, 443)
+    ):
+        raise ValueError("Translate relay accepts HTTPS APKMirror URLs without credentials or custom ports")
     if host == "www.apkmirror.com":
         host = "www-apkmirror-com"
     elif host == "apkmirror.com":
@@ -54,6 +65,12 @@ def translate_url(url: str) -> str:
 
 def untranslate_url(url: str) -> str | None:
     parts = urlsplit(html.unescape(url))
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme != "https" or parts.username is not None or parts.password is not None or port not in (None, 443):
+        return None
     host = (parts.hostname or "").lower()
     if not host.endswith(".translate.goog"):
         return None
@@ -94,7 +111,7 @@ def is_usable_html(source: str) -> bool:
             lowered,
         ))
         or bool(re.search(
-            r"<link[^>]+rel=[\"']canonical[\"'][^>]+href=[\"']https?://(?:www\\.)?apkmirror\\.com/",
+            r"<link[^>]+rel=[\"']canonical[\"'][^>]+href=[\"']https?://(?:www\.)?apkmirror\.com/",
             lowered,
         ))
     )
