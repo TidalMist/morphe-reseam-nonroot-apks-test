@@ -206,7 +206,8 @@ REMOVE_RV_INTEGRATIONS_CHECKS=false
 
     def test_apkmirror_request_uses_flaresolverr_after_direct_403(self) -> None:
         result = self._utils_bash(
-            """req() { return 22; }
+            """python3() { return 1; }
+            req() { return 22; }
             curl() {
                 cat <<'JSON'
 {"status":"ok","solution":{"response":"<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>","cookies":[{"domain":".apkmirror.com","name":"cf_clearance","value":"token"}],"userAgent":"Mozilla/5.0 test"}}
@@ -221,7 +222,8 @@ JSON
 
     def test_recovered_apkmirror_fallback_does_not_emit_error_annotation(self) -> None:
         result = self._utils_bash(
-            """GITHUB_REPOSITORY=test/repo
+            """python3() { return 1; }
+            GITHUB_REPOSITORY=test/repo
             req() { return 22; }
             _apkmirror_flaresolverr_get() {
                 APKMIRROR_RESPONSE='<html><title>APKMirror</title><body>Cloudflare solver returned a complete APKMirror application page for this regression test.</body></html>'
@@ -236,7 +238,8 @@ JSON
 
     def test_apkmirror_uses_cloudflarebypass_after_flaresolverr_fails(self) -> None:
         result = self._utils_bash(
-            """req() { return 22; }
+            """python3() { return 1; }
+            req() { return 22; }
             curl() {
                 case "$*" in
                     *127.0.0.1:8191*) return 22;;
